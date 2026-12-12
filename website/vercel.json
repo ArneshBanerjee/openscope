@@ -2,15 +2,72 @@
   "cleanUrls": true,
   "trailingSlash": false,
   "headers": [
-    { "source": "/(.*).md", "headers": [{ "key": "Content-Type", "value": "text/markdown; charset=utf-8" }] },
-    { "source": "/(.*)", "headers": [
-      { "key": "X-Content-Type-Options", "value": "nosniff" },
-      { "key": "Referrer-Policy", "value": "no-referrer" },
-      { "key": "Content-Security-Policy", "value": "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; style-src 'self' 'unsafe-inline'; form-action 'self'" }
-    ] }
+    {
+      "source": "/:page(blog|benchmark|fetch-as-agent)?",
+      "headers": [
+        {
+          "key": "Vary",
+          "value": "Accept"
+        }
+      ]
+    },
+    {
+      "source": "/(.*).md",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "text/markdown; charset=utf-8"
+        }
+      ]
+    },
+    {
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "no-referrer"
+        },
+        {
+          "key": "Content-Security-Policy",
+          "value": "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; style-src 'self' 'unsafe-inline'; form-action 'self'"
+        }
+      ]
+    }
   ],
-  "rewrites": [
-    { "source": "/", "has": [{ "type": "header", "key": "accept", "value": "text/markdown(.*)" }], "destination": "/index.md" },
-    { "source": "/:page(blog|benchmark|fetch-as-agent)", "has": [{ "type": "header", "key": "accept", "value": "text/markdown(.*)" }], "destination": "/:page.md" }
+  "routes": [
+    {
+      "src": "^/$",
+      "dest": "/index.md",
+      "has": [
+        {
+          "type": "header",
+          "key": "accept",
+          "value": "text/markdown(.*)"
+        }
+      ],
+      "headers": {
+        "Content-Type": "text/markdown; charset=utf-8",
+        "Vary": "Accept"
+      }
+    },
+    {
+      "src": "^/(blog|benchmark|fetch-as-agent)$",
+      "dest": "/$1.md",
+      "has": [
+        {
+          "type": "header",
+          "key": "accept",
+          "value": "text/markdown(.*)"
+        }
+      ],
+      "headers": {
+        "Content-Type": "text/markdown; charset=utf-8",
+        "Vary": "Accept"
+      }
+    }
   ]
 }
