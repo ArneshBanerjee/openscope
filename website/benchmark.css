@@ -1,0 +1,82 @@
+#benchmark { width: min(1120px, calc(100% - 80px)); margin-inline: auto; padding: clamp(48px, 6vw, 80px) 0 84px; }
+#benchmark [hidden] { display: none; }
+#benchmark a, #benchmark summary, #bench-clear { color: var(--teal); font-weight: 560; }
+#benchmark :is(a,summary,button):hover { color: #045e4e; }
+#benchmark a:hover { text-decoration: underline; text-underline-offset: 3px; }
+#benchmark button { border: none; padding: 0; background: none; }
+.bench-kicker { color: var(--teal); font: 600 12px/1.6 var(--mono); text-transform: uppercase; letter-spacing: .12em; }
+#benchmark h1 { font-size: clamp(36px, 4.6vw, 57px); line-height: 1.1; letter-spacing: -.055em; font-weight: 620; margin-top: 12px; }
+#bench-description { max-width: 760px; font-size: 17px; line-height: 1.6; color: var(--muted); margin: 18px 0; }
+.bench-sources { display: flex; flex-wrap: wrap; gap: 8px 24px; font-size: 14px; }
+#trial-import { margin: 19px 0 36px; font-size: 14px; max-width: 700px; color: var(--muted); }
+#trial-import p { margin-block: 14px; }
+#trial-import summary { width: fit-content; border: 1px solid var(--stroke); border-radius: 8px; padding: 8px 12px; }
+#trial-import[open] summary { background: #f3f8f8; }
+#trial-import pre { font: 13px/1.6 var(--mono); background: #f6f8fa; color: var(--ink); padding: 16px; border-radius: 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
+#trial-import input { max-width: 100%; }
+#trial-import input::file-selector-button { border: none; border-radius: 7px; padding: 9px 12px; background: var(--teal); color: white; cursor: pointer; }
+#bench-error { color: #a43b32; font-size: 14px; margin: -12px 0 20px; }
+#bench-hint, #bench-unavailable { font-size: 13px; color: var(--muted); margin-block: 12px; }
+.bench-dataset, .bench-controls, #bench-metrics p, .bench-entry, .bench-score { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.bench-dataset { font-size: 13px; font-weight: 540; flex-wrap: wrap; margin-bottom: 10px; }
+#bench-source { color: var(--muted); }
+#bench-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-block: 1px solid var(--stroke); padding-block: 25px; }
+#bench-metrics > div { padding-inline: clamp(16px, 3vw, 42px); }
+#bench-metrics > div:first-child { padding-left: 0; }
+#bench-metrics > div:last-child { padding-right: 0; }
+#bench-metrics > div + div { border-left: 1px solid var(--stroke); }
+#bench-metrics p { font-size: 15px; font-weight: 550; gap: 5px; }
+#bench-metrics strong { font-size: 26px; line-height: 1.1; letter-spacing: -.035em; font-weight: 580; }
+#bench-metrics small { display: block; color: var(--muted); font-size: 13px; }
+.bench-bar { display: block; height: 6px; border-radius: 5px; background: #e9f0ee; margin: 13px 0 10px; overflow: hidden; }
+.bench-bar span { display: block; height: 100%; border-radius: inherit; background: var(--teal); }
+.bench-controls { flex-wrap: wrap; margin-top: 30px; }
+.bench-switch { border-radius: 9px; padding: 4px; background: #f1f5f5; display: inline-flex; }
+#benchmark .bench-switch button { font-size: 14px; font-weight: 530; color: var(--muted); padding: 7px 14px; border-radius: 6px; }
+#benchmark .bench-switch button[aria-pressed=true] { background: white; color: var(--ink); box-shadow: 0 1px 4px #132d351b; }
+.bench-controls label { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
+#bench-filter { font-size: 14px; color: var(--ink); border: 1px solid #d0dedf; background: white; border-radius: 8px; min-height: 39px; max-width: min(265px, 85vw); padding: 7px 14px; }
+.bench-scroll { border: 1px solid var(--stroke); border-radius: 12px; overflow-x: auto; }
+#benchmark table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; font-size: 14px; }
+#benchmark :is(th,td) { text-align: right; padding: 13px 15px; }
+#benchmark th { font-weight: 530; }
+#benchmark :is(th,td):first-child { text-align: center; color: var(--muted); }
+#benchmark th:nth-child(2) { text-align: left; }
+#benchmark thead { color: var(--muted); font-size: 12.5px; background: #f6f9f9; white-space: nowrap; }
+#benchmark thead button span { margin-left: 6px; color: #839390; }
+#benchmark th[aria-sort] button, #benchmark th[aria-sort] span { color: var(--teal); font-weight: 600; }
+#benchmark tbody tr { border-top: 1px solid var(--stroke); }
+#benchmark tbody tr:hover { background: #f8fcfb; }
+#benchmark .bench-name { border-radius: 3px; font-weight: 570; text-align: left; display: flex; align-items: center; gap: 11px; width: max-content; max-width: 220px; min-width: 140px; overflow-wrap: anywhere; }
+.bench-name span { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border: 1px solid var(--stroke); border-radius: 5px; font-size: 15px; color: var(--teal); flex: none; }
+#benchmark .bench-name[aria-expanded=true] { color: var(--teal); }
+.bench-score { min-width: 117px; color: #086c5a; font-weight: 580; gap: 6px; }
+.bench-score .bench-bar { width: 52%; margin: 0; }
+.bench-zero { color: #778b91; }
+.bench-blocker { min-width: 164px; max-width: 245px; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+#benchmark .bench-detail td { background: #f7faf9; padding: 8px 28px 8px 7%; text-align: left; }
+.bench-evidence { color: var(--muted); font-size: 13px; max-height: 420px; overflow-y: auto; }
+.bench-evidence > p { padding: 12px 0 4px; }
+.bench-entry { padding-block: 12px; overflow-wrap: anywhere; }
+.bench-entry + .bench-entry { border-top: 1px solid var(--stroke); }
+.bench-entry strong { color: var(--ink); font-weight: 590; }
+.bench-links { display: flex; gap: 20px; flex: none; }
+.bench-links span { color: #6d8084; }
+#method { margin-top: 48px; max-width: 760px; }
+#method h2 { font-weight: 610; font-size: 28px; letter-spacing: -.038em; }
+#method h3 { margin: 24px 0 8px; font-size: 17px; font-weight: 600; }
+#method p { color: var(--muted); margin-bottom: 12px; font-size: 15px; line-height: 1.7; }
+@media (max-width: 760px) {
+  #benchmark { width: calc(100% - 36px); padding-block: 46px; }
+  #bench-description { font-size: 16px; }
+  #bench-metrics { grid-template-columns: 1fr; gap: 16px; padding-block: 20px; }
+  #bench-metrics > div { padding: 0; }
+  #bench-metrics > div + div { border: 0; }
+  #bench-metrics strong { font-size: 19px; }
+  #bench-metrics .bench-bar { margin: 6px 0 4px; }
+  #benchmark :is(th,td) { padding: 11px; }
+  #benchmark .bench-switch button { font-size: 13px; padding-inline: 10px; }
+  #benchmark .bench-detail td { padding-left: 40px; }
+  .bench-entry { flex-direction: column; align-items: start; gap: 6px; width: min(100%, 76vw); }
+  .bench-links { gap: 6px 12px; flex-wrap: wrap; }
+}

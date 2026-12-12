@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="referrer" content="no-referrer">
+    <title>Database benchmark · OpenScope</title>
+    <meta name="description" content="Compare how easily readers can find sign-up, migration and billing links in public database docs. Inspect each link or analyze your own agent trials locally.">
+    <link rel="alternate" type="text/markdown" href="/benchmark.md">
+    <link rel="canonical" href="https://openscope-oss.vercel.app/benchmark">
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="/site.css">
+    <link rel="stylesheet" href="/benchmark.css">
+    <script type="module" src="/site.js"></script>
+    <script type="module" src="/benchmark.js"></script>
+  </head>
+  <body>
+    <site-header></site-header>
+    <main id="benchmark">
+      <div class="bench-intro">
+        <p class="bench-kicker">Database benchmark</p>
+        <h1 id="bench-title">How easy is it to find the next step?</h1>
+        <p id="bench-description">We looked for sign-up, migration and billing links in public database docs. This benchmark measures keyword matches in link labels. It makes no claims about whether agents completed those tasks.</p>
+        <div class="bench-sources">
+          <a href="#method">Methodology ↓</a>
+          <a href="/benchmark.json" download>Download snapshot</a>
+          <a href="/blog">Read the guides →</a>
+        </div>
+      </div>
+      <details id="trial-import">
+        <summary>Analyze your own agent trials</summary>
+        <p>Compare observed outcomes from a local JSON file. One record represents one trial. Use your agent and model configuration as the agent name. Each task needs a true or false result.</p>
+        <pre aria-label="Example file format">[
+  {
+    "provider": "Example database",
+    "agent": "Example configuration",
+    "signup": true,
+    "migrate": true,
+    "pay": false,
+    "costUsd": 0.12,
+    "blocker": "Requires approval"
+  }
+]</pre>
+        <p>Only the example shows fictional data. Omit costUsd and blocker if unknown. Use up to 2,500 records and 1 MB. The file stays in this tab and disappears on refresh.</p>
+        <input type="file" id="trials" accept=".json,application/json" aria-label="Select JSON trial results">
+      </details>
+      <p id="bench-error" role="alert" hidden></p>
+      <noscript>Enable JavaScript to explore the rankings or download the snapshot above.</noscript>
+      <div id="bench-results" hidden>
+        <div class="bench-dataset">
+          <p id="bench-source" role="status"></p>
+          <button type="button" id="bench-clear" hidden>Remove file and show public data</button>
+        </div>
+        <div id="bench-metrics"></div>
+        <div class="bench-controls">
+          <div role="group" aria-label="Rank by" class="bench-switch">
+            <button type="button" id="by-provider" aria-pressed="true">Providers</button>
+            <button type="button" id="by-profile" aria-pressed="false">Reading profiles</button>
+          </div>
+          <label><span id="filter-label">Reading profile</span> <select id="bench-filter"></select></label>
+        </div>
+        <p id="bench-hint"></p>
+        <div class="bench-scroll" tabindex="0" role="region" aria-label="Rankings">
+          <table>
+            <thead id="bench-head"></thead>
+            <tbody id="bench-body"></tbody>
+          </table>
+        </div>
+        <p id="bench-unavailable" hidden></p>
+      </div>
+      <div id="method">
+        <h2>How the benchmark works</h2>
+        <h3>Public documentation</h3>
+        <p>We check one public HTML response per database. Three reading profiles examine the first 10 eligible links, the first 30 or the whole list, in document order. A quickstart can count toward sign-up, an import guide toward migration, and pricing toward billing. Expand a row to inspect the first link that matched each topic.</p>
+        <p>Coverage is the number of matches divided by three topics per profile and provider. A page with no readable links scores zero. Failed fetches stay outside the rankings. These profiles overlap, and JavaScript-only pages, unusual wording or ambiguous links can distort the results.</p>
+        <p><a href="https://github.com/ArneshBanerjee/openscope/blob/main/scripts/benchmark.mjs">Inspect the extraction and matching rules ↗</a></p>
+        <h3>Local agent trials</h3>
+        <p>Imported results replace the public table. Each step rate is the share of trials where that step succeeded. Task success averages the three rates equally. Cost is the mean of reported trial costs in USD. The main blocker is the most frequent supplied reason, with ties broken alphabetically.</p>
+        <p>Each row carries equal weight. Compare trial conditions and sample sizes before interpreting differences. Agent names come from your file. OpenScope does not verify their identity or outcomes.</p>
+      </div>
+    </main>
+    <site-footer></site-footer>
+  </body>
+</html>

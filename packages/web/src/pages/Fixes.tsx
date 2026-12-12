@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { AgentName, Diff, Empty, ErrorBox, Link, Loading } from '../components.tsx'
 import { api, fmt, navigate, useApi, useDays, lowerFirst } from '../lib.ts'
+import { ExperimentResults, type Experiment, type Targets } from './Experiments.tsx'
 import type { FixCandidate, FixDetail as Detail, FixRecord, Providers, Summary } from '../types.ts'
 
 const STATUS: Record<FixRecord['status'], string> = { open: 'neutral', drafted: 'accent', testing: 'accent', published: 'good', dismissed: 'neutral' }
@@ -81,14 +82,16 @@ export const Fixes = () => {
 export const FixDetail = ({ fixKey }: { fixKey: string }) => {
   const [days] = useDays()
   const path = `/api/fixes/${encodeURIComponent(fixKey)}`
-  const fix = useApi<Detail>(`${path}?days=${days}`)
+  const fix = useApi<Detail & { targets?: Targets; goal: string; suggestion: string; experiment?: Experiment; revision: string }>(`${path}?days=${days}`)
   const providers = useApi<Providers>('/api/providers')
   const summary = useApi<Summary>(`/api/summary?days=${days}&fixes=0&intents=0`)
   const [provider, setProvider] = useState<string>()
   const [runner, setRunner] = useState<string>()
+  const [task, setTask] = useState<string>()
   const [runs, setRuns] = useState(5)
   const [busy, setBusy] = useState<string>()
   const [message, setMessage] = useState<string>()
+  const [testing, setTesting] = useState(false)
   const record = fix.data?.record
   const pending = record?.drafting || fix.data?.runs.some((r) => r.status === 'queued' || r.status === 'running')
 
@@ -107,11 +110,15 @@ export const FixDetail = ({ fixKey }: { fixKey: string }) => {
   const chosenProvider = provider ?? providers.data?.selected ?? providers.data?.available.find((p) => p.ready)?.id
   const chosenRunner = runner ?? providers.data?.agents.find((p) => p.ready)?.id
 
+  const testTask = task ?? f.suggestion
+  const canRun = Boolean(f.targets && chosenRunner && testTask.trim() && testTask.length <= 2000 && Number.isInteger(runs) && runs >= 1 && runs <= 50)
+
   const act = async (name: string, body: unknown, done: string) => {
     setBusy(name)
+    setTesting(name === 'test')
     setMessage(undefined)
     try {
-      const res = await api<{ prUrl?: string; message?: string }>(`${path}/${name}`, { method: 'POST', json: body })
+      const res = await api<{ prUrl?: string; message?: string }>(`${path}/${name}?days=${days}`, { method: 'POST', json: body })
       setMessage(res?.message ?? done)
       fix.reload()
     } catch (e) {
@@ -142,7 +149,7 @@ export const FixDetail = ({ fixKey }: { fixKey: string }) => {
               </button>
             ) : (
               <button className="btn" disabled={!!busy} onClick={() => act('status', { status: 'dismissed' }, 'Dismissed.')}>
-                Dismiss
+                {record?.status === 'published' ? 'Withdraw from collectors' : 'Dismiss'}
               </button>
             )}
           </div>
@@ -212,7 +219,7 @@ export const FixDetail = ({ fixKey }: { fixKey: string }) => {
           </div>
         ) : null}
         <div className="row-flex" style={{ marginTop: 14 }}>
-          {f.proposal.needsDraft ? (
+          {f.proposal.needsDraft && record?.status !== 'published' ? (
             <>
               <select value={chosenProvider ?? ''} onChange={(e) => setProvider(e.target.value)}>
                 {providers.data?.available.map((p) => (
@@ -233,11 +240,11 @@ export const FixDetail = ({ fixKey }: { fixKey: string }) => {
               Open pull request ↗
             </a>
           ) : null}
-          <button className="btn primary" disabled={!!busy || !change || record?.status === 'published'} onClick={() => act('publish', {}, 'Published.')}>
+          <button className="btn primary" disabled={!!busy || record?.drafting || !change || record?.status === 'published'} onClick={() => act('publish', { revision: f.revision }, 'Published.')}>
             {record?.status === 'published' ? 'Published' : 'Confirm and publish'}
           </button>
         </div>
-        {message ? <p className="muted small">{message}</p> : null}
+        {message && !testing ? <p role="status" className="muted small">{message}</p> : null}
         {providers.data && !providers.data.available.some((p) => p.ready) ? (
           <p className="muted small">
             No model is set up. Sign in to Claude Code on this machine, or add an Anthropic, OpenAI or Gemini key in <Link to="/settings">Settings</Link>.
@@ -247,73 +254,88 @@ export const FixDetail = ({ fixKey }: { fixKey: string }) => {
 
       <div className="grid g2 section">
         <div className="card">
-          <h2>Test on real agents before release</h2>
-          <p className="muted small" style={{ marginTop: 0 }}>
-            Runs the task agents were given, {runs} times, against your preview URL. A run passes if it gets past {f.beforeStep ? lowerFirst(stepLabel(f.beforeStep) ?? '') : 'this step'}.
-          </p>
-          <div className="row-flex">
-            <select value={chosenRunner ?? ''} onChange={(e) => setRunner(e.target.value)}>
-              {providers.data?.agents.map((p) => (
-                <option key={p.id} value={p.id} disabled={!p.ready}>
-                  {p.label}
-                  {p.ready ? '' : ' (not found)'}
-                </option>
-              ))}
-            </select>
-            <input type="number" min={1} max={50} value={runs} onChange={(e) => setRuns(Number(e.target.value))} style={{ width: 70 }} />
-            <button className="btn" disabled={!!busy || !chosenRunner} onClick={() => act('test', { agent: chosenRunner, runs, phase: 'before' }, 'Runs queued.')}>
-              Run before
-            </button>
-            <button className="btn" disabled={!!busy || !chosenRunner} onClick={() => act('test', { agent: chosenRunner, runs, phase: 'after' }, 'Runs queued.')}>
-              Run after
-            </button>
-          </div>
-          <div className="compare" style={{ marginTop: 14 }}>
-            {(['before', 'after'] as const).map((phase) => (
-              <div key={phase} className="box">
-                <div className="faint small" style={{ textTransform: 'uppercase' }}>
-                  {phase}
-                </div>
-                <div className="value">{f.runSummary[phase].runs ? fmt.pct(f.runSummary[phase].converted / f.runSummary[phase].runs, 1) : '—'}</div>
-                <div className="muted small">
-                  {f.runSummary[phase].converted} of {f.runSummary[phase].runs} runs got past
-                </div>
+          <h2>Test on real agents <Link to="/experiments">Experiments →</Link></h2>
+          <div className="trial-form">
+            <p className="muted small">Deploy the original and proposed versions to separate test URLs first. OpenScope sends the same task to both and checks whether each run reaches <b>{f.goal}</b>.</p>
+            {f.targets ? (
+              <div className="small">
+                <div>Baseline · <span className="mono">{f.targets.baselineUrl}</span></div>
+                <div>Preview · <span className="mono">{f.targets.previewUrl}</span></div>
+                <Link to="/settings#runner">Change deployments</Link>
               </div>
-            ))}
-          </div>
-          {f.runs.length > 0 ? (
-            <div className="list" style={{ marginTop: 12 }}>
-              {f.runs.slice(-8).reverse().map((r) => (
-                <div key={r.id} className="between small">
-                  <span>
-                    <span className="chip neutral">{r.phase}</span> {r.agent}
-                  </span>
-                  <span className={r.status === 'failed' ? 'down' : r.converted ? 'up' : 'muted'}>
-                    {r.status === 'done' ? (r.converted ? 'got past' : `stopped${r.reachedStep ? ` after ${lowerFirst(stepLabel(r.reachedStep) ?? '')}` : ''}`) : r.status}
-                  </span>
-                </div>
-              ))}
+            ) : <p><Link to="/settings#runner">Set baseline and preview URLs →</Link></p>}
+            {providers.data && !chosenRunner ? <p><Link to="/settings#model">Connect a model to start testing →</Link></p> : null}
+            <label className="field">
+              Task for both variants
+              <textarea value={testTask} onChange={(e) => setTask(e.target.value)} rows={3} maxLength={2000} />
+            </label>
+            <div className="row-flex">
+              <label className="field">
+                Agent
+                <select value={chosenRunner ?? ''} onChange={(e) => setRunner(e.target.value)}>
+                  {providers.data?.agents.map((p) => (
+                    <option key={p.id} value={p.id} disabled={!p.ready}>
+                      {p.label}{p.ready ? '' : ' (not set up)'}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="field">
+                Runs each
+                <input type="number" min={1} max={50} value={runs} onChange={(e) => setRuns(Number(e.target.value))} />
+              </label>
+              <button
+                className="btn primary"
+                disabled={!!busy || !!f.experiment?.pending || !canRun}
+                onClick={() => act('test', { agent: chosenRunner, runs, task: testTask, phase: 'both' }, 'Runs queued.')}
+              >
+                {f.experiment?.pending ? 'Testing…' : `Run both · ${runs * 2} runs`}
+              </button>
             </div>
+            <p className="small muted">Use test data. Runs use your model plan or API credit.</p>
+          </div>
+          {message && testing ? <p role="status" className="muted small">{message}</p> : null}
+          {f.experiment ? <ExperimentResults trial={f.experiment} /> : null}
+          {f.runs.length > 0 ? (
+            <details className="section">
+              <summary className="small muted" style={{ cursor: 'pointer' }}>Recent runs for this fix</summary>
+              <div className="list">
+                {f.runs.slice(-10).reverse().map((run) => {
+                  const r = run as typeof run & { measuredBy?: string; experiment?: Experiment }
+                  return (
+                    <div key={r.id} className="small" style={{ overflowWrap: 'anywhere' }}>
+                      <div className="between">
+                        <span>{r.experiment?.illustrative ? 'Demo · ' : ''}{r.phase === 'before' ? 'Baseline' : 'Preview'} · {r.measuredBy ?? r.agent}</span>
+                        <span className={r.status === 'failed' ? 'down' : r.converted ? 'up' : 'muted'}>
+                          {r.status === 'done' ? (r.converted ? 'Success' : `Stopped${r.reachedStep ? ` after ${lowerFirst(stepLabel(r.reachedStep) ?? '')}` : ''}`) : r.status}
+                        </span>
+                      </div>
+                      {r.status === 'failed' ? <div className="down">{r.output}</div> : null}
+                    </div>
+                  )
+                })}
+              </div>
+            </details>
           ) : null}
         </div>
         <div className="card">
-          <h2>After it shipped</h2>
+          <h2>After publication</h2>
           {f.impact ? (
             <>
               <div className="compare">
                 {(['before', 'after'] as const).map((phase) => (
                   <div key={phase} className="box">
                     <div className="faint small" style={{ textTransform: 'uppercase' }}>
-                      {phase} · {f.impact!.days} days
+                      {phase} · {f.impact!.days < 1 ? fmt.duration(f.impact!.days * 86400000) : `${Number(f.impact!.days.toFixed(1))} d`}
                     </div>
-                    <div className="value">{fmt.pct(f.impact![phase].conversion, 1)}</div>
+                    <div className="value">{f.impact![phase].sessions ? fmt.pct(f.impact![phase].conversion, 1) : '—'}</div>
                     <div className="muted small">
-                      converted · {fmt.n(f.impact![phase].sessions)} sessions · {fmt.pct(f.impact![phase].hitRate, 1)} hit this problem
+                      {f.impact![phase].sessions ? `converted · ${fmt.n(f.impact![phase].sessions)} sessions · ${fmt.pct(f.impact![phase].hitRate, 1)} hit this problem` : 'Waiting for sessions'}
                     </div>
                   </div>
                 ))}
               </div>
-              <p className="muted small">Published {record?.publishedAt ? fmt.date(record.publishedAt) : ''}. Conversion and the share of sessions that still hit this problem, before and after.</p>
+              <p className="muted small">Published {record?.publishedAt ? fmt.date(record.publishedAt) : ''}. Workspace conversion and the share of sessions that hit this problem in equal periods before and after confirmation.</p>
             </>
           ) : (
             <p className="muted">Publish the change to watch conversion before and after it.</p>

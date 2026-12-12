@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Hono, type Context } from 'hono'
 import { streamSSE } from 'hono/streaming'
-import { attribute, breakdown, byAgent, byDiscovery, byLandingPage, bySurface, groupIntents, type StoredEvent } from '@openscope/core'
+import { attribute, breakdown, breakdownByAgent, byAgent, byDiscovery, byLandingPage, bySurface, groupIntents, revenueTotals, type StoredEvent } from '@openscope/core'
 import { Analyzer, currencyOf, summarize, type Window } from './analysis.ts'
 import type { Config } from './config.ts'
 import { ingest, type IngestDeps, type Verifier } from './ingest.ts'
@@ -71,11 +71,11 @@ export const createApp = (deps: AppDeps) => {
     // A new site starts as "localhost". The first real traffic says where it lives, so the Setup
     // page and test runs use the real host without anyone typing it.
     if (site.host === 'localhost') {
-      const real = events.find((e) => e.host && !/^(localhost|127\.0\.0\.1)(:|$)/.test(e.host))?.host
+      const real = events.find((e) => !e.runId && e.kind !== 'choice' && e.host && !/^(localhost|127\.0\.0\.1)(:|$)/.test(e.host))?.host
       if (real) store.updateSite(site.workspaceId, site.id, { host: real })
     }
     for (const e of events) {
-      if (e.runId) continue
+      if (e.runId || e.kind === 'payment' || e.kind === 'choice') continue
       const a = attribute({ userAgent: e.userAgent, mcpClient: e.mcpClient, verifiedOperator: e.verifiedOperator, accept: e.accept, path: e.path })
       if (!a || a.kind === 'crawler') continue
       const arrival: Arrival = {
@@ -165,6 +165,8 @@ export const createApp = (deps: AppDeps) => {
     const a = analyzer.analyze(workspaceId, windowOf(c), { siteId: c.req.query('site'), runs: c.req.query('runs') === '1' })
     const agent = c.req.query('agent')
     const stoppedAt = c.req.query('stoppedAt')
+    const reached = c.req.query('reached')
+    const landing = c.req.query('landing')
     const blocker = c.req.query('blocker')
     const q = c.req.query('q')?.toLowerCase()
     const intentGroup = c.req.query('intent')
@@ -177,6 +179,8 @@ export const createApp = (deps: AppDeps) => {
     const list = a.sessions
       .filter((s) => !agent || byAgent(s).key === agent || s.agent.agentId === agent)
       .filter((s) => !stoppedAt || s.stoppedAt === stoppedAt)
+      .filter((s) => !reached || Object.hasOwn(s.reached, reached))
+      .filter((s) => !landing || s.landingPath === landing)
       .filter((s) => !blocker || s.blockers.some((b) => b.key === blocker))
       .filter((s) => !inIntent || inIntent.has(s.id))
       .filter((s) => !q || [s.intent, s.landingPath, s.agent.name, ...s.searches].some((x) => x?.toLowerCase().includes(q)))
@@ -205,20 +209,17 @@ export const createApp = (deps: AppDeps) => {
     const workspaceId = workspaceOf(c)
     const a = analyzer.analyze(workspaceId, windowOf(c))
     const step = store.settings(workspaceId).conversionStep
-    const rows = breakdown(a.sessions, byAgent, step).map((row) => {
+    const rows = breakdownByAgent(a.sessions, step).map((row) => {
       const mine = a.sessions.filter((s) => byAgent(s).key === row.key)
       const sample = mine[0]!.agent
-      const labels: Record<string, number> = {}
       const evidence = new Map<string, number>()
       for (const s of mine) {
-        labels[s.agent.label] = (labels[s.agent.label] ?? 0) + 1
         evidence.set(s.agent.evidence, (evidence.get(s.agent.evidence) ?? 0) + 1)
       }
       return {
         ...row,
         operator: sample.operator,
         surface: sample.surface,
-        labels,
         evidence: [...evidence.entries()].sort((x, y) => y[1] - x[1]).slice(0, 5).map(([text, sessions]) => ({ text, sessions })),
         discovery: breakdown(mine, byDiscovery, step).slice(0, 5),
       }
@@ -236,20 +237,21 @@ export const createApp = (deps: AppDeps) => {
 
   app.get('/api/revenue', (c) => {
     const workspaceId = workspaceOf(c)
-    const a = analyzer.analyze(workspaceId, windowOf(c))
+    const a = analyzer.analyze(workspaceId, windowOf(c), { siteId: c.req.query('site') })
     const settings = store.settings(workspaceId)
     const step = settings.conversionStep
     const groups = groupIntents(a.sessions, { definitions: settings.intents, conversionStep: step, labels: settings.intentLabels })
     const intentOf = new Map<string, { key: string; label: string }>()
     for (const g of groups) for (const id of g.sessionIds) intentOf.set(id, { key: g.id, label: g.label })
+    const revenue = revenueTotals(a.sessions, settings.currency, c.req.query('currency'))
     return c.json({
-      currency: currencyOf(settings.currency, a.sessions),
-      total: a.sessions.reduce((sum, s) => sum + s.revenue, 0),
+      ...revenue,
+      conversionLabel: settings.funnel.find((f) => f.id === step)?.label ?? step,
       sessions: a.sessions.length,
       converted: a.sessions.filter((s) => step in s.reached).length,
-      byAgent: breakdown(a.sessions, byAgent, step),
-      byIntent: breakdown(a.sessions, (s) => intentOf.get(s.id), step),
-      byPage: breakdown(a.sessions, byLandingPage, step),
+      byAgent: breakdownByAgent(a.sessions, step, revenue.currency),
+      byIntent: breakdown(a.sessions, (s) => intentOf.get(s.id), step, revenue.currency),
+      byPage: breakdown(a.sessions, byLandingPage, step, revenue.currency),
     })
   })
 

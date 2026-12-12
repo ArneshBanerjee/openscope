@@ -2,6 +2,8 @@ import { groupIntents } from '@openscope/core'
 import type { Hono } from 'hono'
 import type { AppContext } from './app.ts'
 import { registerDrains } from './drains.ts'
+import { registerChoices } from './choices.ts'
+import { registerDiscovery } from './discovery.ts'
 import { seedDemo } from './seed.ts'
 import { registerFixes, type FixDeps } from './fixes.ts'
 import { chatFor, defaultProvider, type ProviderStatus } from './llm.ts'
@@ -10,6 +12,8 @@ import { chatFor, defaultProvider, type ProviderStatus } from './llm.ts'
 export const extend = (app: Hono, ctx: AppContext, deps: FixDeps = {}): void => {
   registerFixes(app, ctx, deps)
   registerDrains(app, ctx)
+  registerDiscovery(app, ctx)
+  registerChoices(app, ctx)
   // The sidebar's demo switch: the demo workspace, made on first use. Seeding again would only
   // repeat the same events, so an existing demo is returned as it is.
   app.post('/api/demo', async (c) => {

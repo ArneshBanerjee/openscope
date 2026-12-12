@@ -4,7 +4,8 @@ OpenScope is a free, open-source, self-hosted platform for the agent customer jo
 which AI agents visit a product, what task each agent has, the steps it takes, where it stops, and
 the revenue that follows. It then prepares fixes, publishes them, and measures the change.
 
-The feature set matches the public description of Scope (tryscope.com). The name, the design and
+The feature list follows the public description of [Scope](https://www.tryscope.com/). See the
+[comparison and remaining differences](PARITY.md). The name, the design and
 the text are our own. OpenScope takes its privacy design from Blindfold: sensitive values are
 removed before anything is stored.
 
@@ -29,15 +30,17 @@ Each row is a feature that Scope shows in public. The last column is where OpenS
 | F13 | Cost of each drop-off | "$6,940 a month at risk" | `core/fixes` ranking: sessions lost x conversion past the step x revenue per conversion |
 | F14 | Fixes prepared for you | Diff of a docs change | `core/fixes` detectors, plus an LLM draft of the change (your own key) |
 | F15 | Publish a fix with a click | Confirm button | GitHub pull request through your token |
-| F16 | Test a fix on real agents before release | 48 runs, before and after | `runner`: run headless agent CLIs on a preview URL, N times each |
+| F16 | Test a fix on real agents before release | 48 runs, before and after | Experiments runs the same agent, goal and task against separate baseline and preview URLs |
 | F17 | Watch the change improve conversion | Funnel moves after a fix | Before and after comparison on each published fix |
 | F18 | Data from docs, API and MCP server | One journey across all three | Middleware, log drains and MCP wrapper all write the same event shape |
 | F19 | Workspaces | Sample workspace | Workspaces, sites and ingest keys |
 | F20 | Agents that never run scripts | "Your analytics miss their visits" | Server-side collection only. Nothing depends on page JavaScript |
 
-OpenScope adds one feature that Scope does not claim:
-
 | F21 | Privacy by default | not stated | Paths, queries, intents and headers pass through `core/redact` before they are stored. IPs are kept only as a keyed hash |
+| F22 | Discovery | Results opened, skipped and missing | `core/discovery` joins local result paths to subsequent reads and redirect destinations |
+| F23 | Agent choices | Search, memory, vendor and DIY decisions | `core/choices` groups explicit evaluations separately from visits |
+| F24 | Public tools | Page reader and database leaderboard | Five simulated formats, independent link benchmark and local file analysis of observed trials |
+| F25 | Agent-readable site | Markdown and guides | Static Markdown for each page, an agent view and `llms.txt` |
 
 ## Demo parity
 
@@ -96,16 +99,9 @@ agent runner (F16). Each one goes through one interface, `server/src/llm`, with 
 | Claude Code | A signed-in `claude` CLI on the server machine. No API key | `claude -p` runs headless in the background as a child process, with JSON output. It uses the person's existing Claude plan |
 
 Claude Code is the default when the `claude` binary is found and no key is set, because many people
-have a Claude plan but no API budget. The agent runner can also drive Claude Code (and Codex or
-Gemini CLI if installed) as the agent under test, so "test the fix on real agents" works without
-any API key.
-
-Each API provider uses its official SDK. Claude Code is one child process: `claude -p --output-format
-json`, with no saved session, no MCP servers from the machine, and `--permission-mode dontAsk`, so a
-tool that is not allowed is refused instead of waiting for a person.
-
-Without any provider, every feature still works except the LLM draft: fixes show the detected
-problem and a rule-based change where one exists, and intents use keyword groups.
+have a Claude plan but no API budget. The runner uses the same scoped HTTP tool for Claude Code
+and the model APIs. Without a provider, fixes show the detected problem and a rule-based change
+where one exists. Intents use keyword groups. Live model comparisons require a provider.
 
 ## Attribution rules
 
@@ -195,8 +191,7 @@ Each milestone ends with green tests and one or more commits. Each is usable on 
 
 - Scope does not say how it collects data or how it gets the task text. OpenScope uses the
   collectors above. The intent text is only as good as what agents send.
-- Codex and Cursor do not publish a user agent. They are labelled from MCP client names, Web Bot Auth
-  if they adopt it, or behaviour.
+- An agent that sends no recognizable signature, client name or user agent stays unnamed.
 - The LLM draft and the agent runner need an API key or a signed-in Claude Code. Without either,
   fixes still show the detected problem and a rule-based change where one exists.
-- "1:1" means every feature in the list above. The name, logo, text and visual design are our own.
+- Private vendor datasets and sign-up trials are outside the public comparison.

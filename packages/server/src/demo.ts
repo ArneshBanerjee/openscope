@@ -109,7 +109,7 @@ export const demoEvents = (options: DemoOptions): IncomingEvent[] => {
     // The last few sessions are minutes old, so the demo has something live.
     const at = i < 5 ? options.now - between(10, 200) * 1000 : start + Math.pow(rand(), 0.8) * (days * 86_400_000 - 3_600_000)
     let t = Math.round(at)
-    const ip = `198.51.${100 + (i % 50)}.${(i * 7) % 250}`
+    const ip = `198.51.${100 + (Math.floor(i / 250) % 50)}.${(i * 7) % 250}`
     const account = `acct_${1000 + i}`
     const base = { userAgent: agent.ua, ip }
     const docs = 'docs.ledgerly.dev'
@@ -127,20 +127,35 @@ export const demoEvents = (options: DemoOptions): IncomingEvent[] => {
 
     // How it found the product, and whether it said what it wants through the docs finder.
     const task = pick(intent.tasks)
+    const outdated = intent.docs[0] === '/docs/billing/usage-based' && at < options.now - 10 * 86_400_000 && i % 4 === 0
+    const suggestions = [...intent.docs, outdated ? '/docs/usage-billing' : '/docs/quickstart']
     if (chance(agent.finder)) {
       if (chance(0.5)) read('/llms.txt')
-      push({ source: 'intake', kind: 'intent', text: task, method: 'POST', host: docs, path: '/api/docs/find', status: 200, ...base }, [1, 4])
+      push({ source: 'intake', kind: 'intent', text: task, resultPaths: suggestions, method: 'POST', host: docs, path: '/api/docs/find', status: 200, ...base }, [1, 4])
     } else {
       const via = rand()
       if (via < 0.35) read(pick(intent.docs), 200, { referrer: pick(SEARCH_REFERRERS) })
       else if (via < 0.5) read('/docs', 200, { referrer: pick(COMPARISON) })
       else if (via < 0.65) read('/sitemap.xml')
       else if (agent.mcp && via < 0.75) push({ source: 'mcp', kind: 'mcp_connect', mcpClient: agent.mcp, sessionHint: `mcp-${i}`, ...base })
+      else if (via < 0.86) read('/docs/search', 200, { query: `q=${encodeURIComponent(intent.docs[0]!.split('/').at(-1)!.replaceAll('-', ' '))}` })
       else read('/docs')
     }
 
+    if (chance(0.14)) {
+      const noHits = chance(0.18)
+      const term = noHits ? pick(['SEPA recurring mandates', 'prorated trial credits', 'test clock resets']) : intent.docs[0]!.split('/').at(-1)!.replaceAll('-', ' ')
+      push({ source: 'track', kind: 'search', text: term, resultPaths: noHits ? [] : suggestions, host: docs, ...base })
+      if (noHits && chance(0.65)) continue
+    }
     // Reading. A guessed path that does not exist, and markdown asked for and HTML given.
-    if (intent.docs[0] === '/docs/billing/usage-based' && chance(0.25)) read('/docs/usage-billing', 404)
+    if (outdated || (intent.docs[0] === '/docs/billing/usage-based' && chance(0.25))) {
+      if (at < options.now - 10 * 86_400_000) read('/docs/usage-billing', 404)
+      else {
+        read('/docs/usage-billing', 308, { redirectPath: intent.docs[0] })
+        if (i % 5 === 0) continue
+      }
+    }
     for (const path of intent.docs.slice(0, between(1, intent.docs.length))) read(path)
     if (agent.accept && chance(0.3)) read('/docs/quickstart')
 

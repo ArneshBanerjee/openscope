@@ -1,0 +1,317 @@
+{
+  "date": "2026-12-12",
+  "results": [
+    {
+      "name": "ClickHouse",
+      "page": "https://clickhouse.com/docs",
+      "profiles": [
+        {
+          "profile": "First 10 links",
+          "read": 1,
+          "evidence": {}
+        },
+        {
+          "profile": "First 30 links",
+          "read": 1,
+          "evidence": {}
+        },
+        {
+          "profile": "All links",
+          "read": 1,
+          "evidence": {}
+        }
+      ]
+    },
+    {
+      "name": "CockroachDB",
+      "page": "https://docs.cockroachlabs.com/docs",
+      "profiles": [
+        {
+          "profile": "First 10 links",
+          "read": 10,
+          "evidence": {
+            "signup": "https://cockroachlabs.cloud/signup"
+          }
+        },
+        {
+          "profile": "First 30 links",
+          "read": 30,
+          "evidence": {
+            "signup": "https://cockroachlabs.cloud/signup",
+            "pay": "https://docs.cockroachlabs.com/docs/continuum/pricing"
+          }
+        },
+        {
+          "profile": "All links",
+          "read": 133,
+          "evidence": {
+            "signup": "https://cockroachlabs.cloud/signup",
+            "migrate": "https://docs.cockroachlabs.com/docs/molt/migration-overview",
+            "pay": "https://docs.cockroachlabs.com/docs/continuum/pricing"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Convex",
+      "page": "https://docs.convex.dev/",
+      "profiles": [
+        {
+          "profile": "First 10 links",
+          "read": 0,
+          "evidence": {}
+        },
+        {
+          "profile": "First 30 links",
+          "read": 0,
+          "evidence": {}
+        },
+        {
+          "profile": "All links",
+          "read": 0,
+          "evidence": {}
+        }
+      ]
+    },
+    {
+      "name": "MongoDB",
+      "page": "https://www.mongodb.com/docs/",
+      "profiles": [
+        {
+          "profile": "First 10 links",
+          "read": 10,
+          "evidence": {}
+        },
+        {
+          "profile": "First 30 links",
+          "read": 30,
+          "evidence": {
+            "signup": "https://www.mongodb.com/cloud/atlas/register",
+            "migrate": "https://www.mongodb.com/products/tools/relational-migrator"
+          }
+        },
+        {
+          "profile": "All links",
+          "read": 149,
+          "evidence": {
+            "signup": "https://www.mongodb.com/cloud/atlas/register",
+            "migrate": "https://www.mongodb.com/products/tools/relational-migrator",
+            "pay": "https://www.mongodb.com/pricing"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Neon",
+      "page": "https://neon.com/docs",
+      "profiles": [
+        {
+          "profile": "First 10 links",
+          "read": 10,
+          "evidence": {}
+        },
+        {
+          "profile": "First 30 links",
+          "read": 30,
+          "evidence": {
+            "signup": "https://console.neon.tech/signup",
+            "pay": "https://neon.com/docs/introduction/about-billing"
+          }
+        },
+        {
+          "profile": "All links",
+          "read": 201,
+          "evidence": {
+            "signup": "https://console.neon.tech/signup",
+            "migrate": "https://neon.com/docs/import/import-data-assistant",
+            "pay": "https://neon.com/docs/introduction/about-billing"
+          }
+        }
+      ]
+    },
+    {
+      "name": "PlanetScale",
+      "page": "https://planetscale.com/docs",
+      "profiles": [
+        {
+          "profile": "First 10 links",
+          "read": 10,
+          "evidence": {
+            "signup": "https://auth.planetscale.com/sign-up"
+          }
+        },
+        {
+          "profile": "First 30 links",
+          "read": 30,
+          "evidence": {
+            "signup": "https://auth.planetscale.com/sign-up",
+            "pay": "https://planetscale.com/docs/billing"
+          }
+        },
+        {
+          "profile": "All links",
+          "read": 45,
+          "evidence": {
+            "signup": "https://auth.planetscale.com/sign-up",
+            "pay": "https://planetscale.com/docs/billing"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Prisma",
+      "page": "https://www.prisma.io/docs",
+      "profiles": [
+        {
+          "profile": "First 10 links",
+          "read": 10,
+          "evidence": {}
+        },
+        {
+          "profile": "First 30 links",
+          "read": 30,
+          "evidence": {
+            "signup": "https://console.prisma.io/sign-up"
+          }
+        },
+        {
+          "profile": "All links",
+          "read": 62,
+          "evidence": {
+            "signup": "https://console.prisma.io/sign-up"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Redis",
+      "page": "https://redis.io/docs/latest/",
+      "profiles": [
+        {
+          "profile": "First 10 links",
+          "read": 10,
+          "evidence": {
+            "signup": "https://redis.io/try-free/"
+          }
+        },
+        {
+          "profile": "First 30 links",
+          "read": 30,
+          "evidence": {
+            "signup": "https://redis.io/try-free/"
+          }
+        },
+        {
+          "profile": "All links",
+          "read": 95,
+          "evidence": {
+            "signup": "https://redis.io/try-free/",
+            "migrate": "https://redis.io/docs/latest/integrate/riot/"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Supabase",
+      "page": "https://supabase.com/docs",
+      "profiles": [
+        {
+          "profile": "First 10 links",
+          "read": 10,
+          "evidence": {}
+        },
+        {
+          "profile": "First 30 links",
+          "read": 30,
+          "evidence": {}
+        },
+        {
+          "profile": "All links",
+          "read": 203,
+          "evidence": {
+            "signup": "https://supabase.com/dashboard"
+          }
+        }
+      ]
+    },
+    {
+      "name": "TiDB Cloud",
+      "page": "https://docs.pingcap.com/tidbcloud/",
+      "profiles": [
+        {
+          "profile": "First 10 links",
+          "read": 10,
+          "evidence": {
+            "signup": "https://tidbcloud.com/free-trial"
+          }
+        },
+        {
+          "profile": "First 30 links",
+          "read": 30,
+          "evidence": {
+            "signup": "https://tidbcloud.com/free-trial"
+          }
+        },
+        {
+          "profile": "All links",
+          "read": 87,
+          "evidence": {
+            "signup": "https://tidbcloud.com/free-trial",
+            "pay": "https://www.pingcap.com/pricing/"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Turso",
+      "page": "https://docs.turso.tech/introduction",
+      "profiles": [
+        {
+          "profile": "First 10 links",
+          "read": 10,
+          "evidence": {}
+        },
+        {
+          "profile": "First 30 links",
+          "read": 30,
+          "evidence": {
+            "signup": "https://docs.turso.tech/tursodb/quickstart"
+          }
+        },
+        {
+          "profile": "All links",
+          "read": 42,
+          "evidence": {
+            "signup": "https://docs.turso.tech/tursodb/quickstart"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Upstash",
+      "page": "https://upstash.com/docs/redis/overall/getstarted",
+      "profiles": [
+        {
+          "profile": "First 10 links",
+          "read": 10,
+          "evidence": {}
+        },
+        {
+          "profile": "First 30 links",
+          "read": 30,
+          "evidence": {
+            "pay": "https://upstash.com/pricing/redis"
+          }
+        },
+        {
+          "profile": "All links",
+          "read": 56,
+          "evidence": {
+            "signup": "https://console.upstash.com/",
+            "pay": "https://upstash.com/pricing/redis"
+          }
+        }
+      ]
+    }
+  ]
+}

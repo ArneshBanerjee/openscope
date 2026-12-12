@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Field guides · OpenScope</title>
+  <meta name="description" content="Measure how agents find your docs, capture their search results and compare fixes on two deployments.">
+  <link rel="canonical" href="https://openscope-oss.vercel.app/blog">
+  <link rel="alternate" type="text/markdown" href="/blog.md">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/site.css">
+  <link rel="stylesheet" href="/blog.css">
+  <script type="module" src="/site.js"></script>
+</head>
+<body>
+  <site-header></site-header>
+  <main class="os-wrap">
+    <nav aria-label="Field guides">
+      <h1>Field guides</h1>
+      <a href="#links">The first ten links</a>
+      <a href="#capture">Capture search results</a>
+      <a href="#choice">Measure product choice</a>
+      <a href="#test">Test a change</a>
+    </nav>
+    <div>
+      <article id="links">
+        <div class="topic">Research &nbsp; / &nbsp; 12 December 2026</div>
+        <h2>What fits in the first ten links?</h2>
+        <p>We fetched the docs homepages of twelve database providers. Just four had a setup link we could identify in the first ten links. None had an obvious migration or pricing link that early.</p>
+        <figure>
+          <table>
+            <thead><tr><th scope="col">Links read</th><th>Setup</th><th>Migration</th><th>Billing</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">First 10</th><td>4</td><td>0</td><td>0</td></tr>
+              <tr><th scope="row">First 30</th><td>8</td><td>1</td><td>4</td></tr>
+              <tr><th scope="row">All</th><td>10</td><td>4</td><td>6</td></tr>
+            </tbody>
+          </table>
+          <figcaption>Sites with at least one matching link label, out of 12.</figcaption>
+        </figure>
+        <p>We read eligible HTTPS links in source order, without running scripts. We counted “Quickstart” as a setup match and “Import data” as a migration match. A generic “Learn more” can hide a useful page from this check. The limits are illustrative, and the test ends before opening a link.</p>
+        <p>Try reading your own getting-started page from the top. If the first screen is all navigation, move one actionable example higher. Give its link a specific name such as “Migrate from Postgres”.</p>
+        <div class="more"><a href="/benchmark">Inspect the results →</a><a href="/fetch-as-agent">Try your page →</a></div>
+      </article>
+      <article id="capture">
+        <div class="topic">Implementation &nbsp; / &nbsp; Discovery</div>
+        <h2>Did the right page show up?</h2>
+        <p>Imagine an agent searches for “metered billing” and leaves. An empty result list calls for a different fix than a popular link that returns a 404. Record what your search engine actually returned to tell those cases apart.</p>
+        <p>OpenScope’s built-in docs finder does this automatically. For a custom search, use the <a href="https://github.com/ArneshBanerjee/openscope#connect-your-product">server SDK</a> when returning results to an agent. Use the same session hint as the agent’s subsequent requests.</p>
+        <pre><code>openscope.search('metered billing', {
+  sessionHint: 'demo-session-1',
+  resultPaths: [
+    '/docs/billing/usage',
+    '/docs/billing/invoices'
+  ]
+})
+await openscope.flush()</code></pre>
+        <p>Send an empty array for zero matches. Omit the field if your search service gives you no result list. In <b>Discovery</b>, select a query and follow the session link. Check for a subsequent request to the offered page before drawing conclusions about which link the agent chose.</p>
+        <a href="https://github.com/ArneshBanerjee/openscope/blob/main/docs/GUIDE.md#discovery">Read the collector guide →</a>
+      </article>
+      <article id="choice">
+        <div class="topic">Evaluations &nbsp; / &nbsp; Agent choices</div>
+        <h2>When the agent picks a different product</h2>
+        <p>Ask several agents to “add metered billing to this API” without naming a vendor. Keep the starting project and budget fixed. Save the first working implementation and note which product it uses, or whether the agent built its own.</p>
+        <p>Send one <code>choice</code> event per observed decision. Mark the source as <code>search</code> or <code>memory</code> only when the evaluation supports it. Otherwise use <code>unknown</code>. An absent visit alone tells you neither what the agent chose nor why.</p>
+        <p>Open <b>Discovery → Agent choices</b>, select a task and compare months. Check the counts behind each percentage, especially if you switched models or changed the mix of projects.</p>
+        <a href="https://github.com/ArneshBanerjee/openscope/blob/main/docs/GUIDE.md#agent-choices">Record an evaluation →</a>
+      </article>
+      <article id="test">
+        <div class="topic">Experiments &nbsp; / &nbsp; Fixes</div>
+        <h2>Did the new example fix the failed call?</h2>
+        <p>Suppose a session ends with a 401 after reading an outdated code sample. Start by changing only that example. Keep the test account, permissions and starting state identical on two isolated deployments.</p>
+        <ol>
+          <li>Connect the collector to each deployment. Save the original and preview URLs in <b>Settings → Agent test runs</b>.</li>
+          <li>Open the issue in <b>Fixes</b>. Review the task and success step before running both versions. Use a sandbox with test data.</li>
+          <li>In <b>Experiments</b>, compare successes and totals for each version. Check the collector first. A model can say it finished even when the request failed.</li>
+        </ol>
+        <p>Five successes in twelve runs versus ten in twelve is a 41.7 percentage point increase. That’s the illustrative comparison in Demo. Repeat with fresh test data, then check conversion on real traffic after release.</p>
+        <a href="/#start">Explore the demo locally →</a>
+      </article>
+    </div>
+  </main>
+  <site-footer></site-footer>
+</body>
+</html>

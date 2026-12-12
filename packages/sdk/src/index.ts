@@ -1,4 +1,4 @@
-import { DOCS_FINDER_PATH, isAgentTraffic, type IncomingEvent } from '@openscope/core'
+import { DOCS_FINDER_PATH, isAgentTraffic, IncomingEvent } from '@openscope/core'
 import { findPages, parseLlmsTxt, queryOf, type DocPage } from './finder.ts'
 
 export type EventInput = Partial<IncomingEvent> & Pick<IncomingEvent, 'kind'>
@@ -66,6 +66,18 @@ const IDENTIFY_HINT =
 /** One client, one form: `::ffff:1.2.3.4` and `1.2.3.4` must hash the same. */
 const normalizeIp = (ip: string | undefined) => (ip?.startsWith('::ffff:') ? ip.slice(7) : ip)
 
+const localPath = (value: string) => {
+  const path = value.split(/[?#]/, 1)[0]!
+  return path.startsWith('/') && !path.startsWith('//') && !path.includes('\\') && path.length <= 2048 ? path : undefined
+}
+
+const resultList = (paths?: readonly string[]) => {
+  if (!paths) return {}
+  const resultPaths = paths.slice(0, 100).map(localPath).filter((p) => p !== undefined)
+  // Empty means the search returned nothing. External-only matches are unknown to the tracker.
+  return paths.length && !resultPaths.length ? {} : { resultPaths }
+}
+
 const clientIp = (h: Headers, trustProxy: boolean, fallback?: string): string | undefined => {
   if (trustProxy) {
     const forwarded = h.get('cf-connecting-ip') ?? h.get('x-real-ip') ?? h.get('x-forwarded-for')?.split(',')[0]?.trim()
@@ -88,6 +100,7 @@ export class OpenScope {
   private readonly endpoint: string
   private readonly base: string
   private redirects = new Map<string, Redirect>()
+  private servedRedirects = new WeakMap<Response, string>()
   private livePages = new Map<string, LivePage>()
   private fixesAt = 0
   private pages: { at: number; list: readonly DocPage[] } | undefined
@@ -105,8 +118,18 @@ export class OpenScope {
   }
 
   record(input: EventInput): void {
-    const event = { id: crypto.randomUUID(), ts: Date.now(), source: 'track', ...input } as IncomingEvent
-    this.queue.push(event)
+    this.enqueue({ id: crypto.randomUUID(), ts: Date.now(), source: 'track', ...input })
+  }
+
+  private enqueue(event: IncomingEvent): void {
+    // The ingest API validates the whole batch. Isolate an oversized URL or header here
+    // so it cannot discard unrelated visits and payments in the same batch.
+    const parsed = IncomingEvent.safeParse(event)
+    if (!parsed.success) {
+      this.options.onError?.(new Error(`OpenScope skipped invalid event field: ${parsed.error.issues[0]?.path.join('.')}`))
+      return
+    }
+    this.queue.push(parsed.data)
     if (this.queue.length >= (this.options.maxBatch ?? 100)) void this.flush()
   }
 
@@ -125,8 +148,9 @@ export class OpenScope {
   }
 
   /** A query typed into your own docs or product search. */
-  search(query: string, actor: Actor = {}): void {
-    this.record({ kind: 'search', text: query, ...actor })
+  search(query: string, actor: Actor & { resultPaths?: readonly string[] } = {}): void {
+    const { resultPaths, ...identity } = actor
+    this.record({ kind: 'search', text: query, ...identity, ...resultList(resultPaths) })
   }
 
   payment(p: Actor & { amount: number; currency: string; ok?: boolean; error?: string }): void {
@@ -194,7 +218,12 @@ export class OpenScope {
     const h = request.headers
     const ip = clientIp(h, this.options.trustProxy ?? false, remoteAddress)
     const hint = header(h, 'mcp-session-id') ?? header(h, 'x-openscope-session')
-    const account = this.options.accountOf?.(request)
+    let account: string | undefined
+    try {
+      account = this.options.accountOf?.(request)
+    } catch (error) {
+      this.options.onError?.(error)
+    }
     const e: Record<string, unknown> = {
       id: crypto.randomUUID(),
       ts: startedAt,
@@ -210,6 +239,7 @@ export class OpenScope {
     }
     set('query', url.search.slice(1))
     set('status', response?.status)
+    if (response) set('redirectPath', this.servedRedirects.get(response))
     set('referrer', header(h, 'referer'))
     set('accept', header(h, 'accept'))
     set('contentType', response?.headers.get('content-type') ?? undefined)
@@ -237,15 +267,12 @@ export class OpenScope {
     }
   }
 
-  private actorOf(request: Request, remoteAddress?: string) {
+  private recordIntent(request: Request, remoteAddress: string | undefined, text: string, status: number, results?: readonly string[]) {
     const base = this.requestEvent(request, undefined, Date.now(), remoteAddress)
-    return {
-      ...(base.userAgent ? { userAgent: base.userAgent } : {}),
-      ...(base.ip ? { ip: base.ip } : {}),
-      ...(base.sessionHint ? { sessionHint: base.sessionHint } : {}),
-      ...(base.runId ? { runId: base.runId } : {}),
-      host: base.host,
-    }
+    if (!this.wanted(base) || request.headers.has(INTERNAL)) return
+    // A GET finder query is already captured as the intent. Avoid sending the query twice.
+    const { query: _query, referrer: _referrer, ...actor } = base
+    this.enqueue({ ...actor, kind: 'intent', source: 'intake', text: text.slice(0, 4000), status, ...resultList(results) })
   }
 
   private async intake(request: Request, remoteAddress?: string): Promise<Response> {
@@ -258,7 +285,7 @@ export class OpenScope {
     }
     const task = await queryOf(request)
     if (!task) return Response.json({ error: 'send {"task": "..."}' }, { status: 400 })
-    this.record({ kind: 'intent', source: 'intake', text: task.slice(0, 4000), method: request.method, path: new URL(request.url).pathname, status: 202, ...this.actorOf(request, remoteAddress) })
+    this.recordIntent(request, remoteAddress, task, 202)
     return Response.json({ ok: true }, { status: 202 })
   }
 
@@ -292,7 +319,7 @@ export class OpenScope {
       )
     }
     const results = findPages(query, await this.docPages(url.origin)).map((r) => ({ ...r, url: `${url.origin}${r.path}` }))
-    this.record({ kind: 'intent', source: 'intake', text: query.slice(0, 4000), method: request.method, path: url.pathname, status: 200, ...this.actorOf(request, remoteAddress) })
+    this.recordIntent(request, remoteAddress, query, 200, results.map((r) => r.path))
     return Response.json({
       query,
       results,
@@ -312,7 +339,12 @@ export class OpenScope {
     const finderPath = this.finderPath()
     if (finderPath && path === finderPath) return this.finder(request, remoteAddress)
     const redirect = this.redirectFor(path)
-    if (redirect) return new Response(null, { status: redirect.status, headers: { location: redirect.to } })
+    if (redirect) {
+      const response = new Response(null, { status: redirect.status, headers: { location: redirect.to } })
+      const path = localPath(redirect.to)
+      if (path) this.servedRedirects.set(response, path)
+      return response
+    }
     const page = request.method === 'GET' ? this.livePageFor(path) : undefined
     if (page && isAgentTraffic({ userAgent: header(request.headers, 'user-agent'), accept: header(request.headers, 'accept'), path })) {
       return new Response(page.content, { headers: { 'content-type': page.contentType, 'x-openscope-fix': 'live' } })
@@ -332,7 +364,7 @@ export class OpenScope {
     const event = this.requestEvent(request, response, startedAt, remote)
     if (!this.wanted(event)) return
     const error = await this.errorOf(response)
-    this.queue.push(error ? { ...event, error } : event)
+    this.enqueue(error ? { ...event, error } : event)
   }
 
   /**
@@ -348,7 +380,8 @@ export class OpenScope {
       const remote = hooks.remoteAddress?.(request, ...rest)
       const response = (await this.intercept(request.clone(), remote)) ?? (await handle(request, ...rest))
       await this.observe(request, response, startedAt, remote)
-      if (this.queue.length > 0) hooks.waitUntil?.(...rest)?.(this.flush())
+      // Auto-flushing at maxBatch can leave the queue empty with a send still in flight.
+      if (this.queue.length || this.inflight.size) hooks.waitUntil?.(...rest)?.(Promise.all([...this.inflight, this.flush()]))
       return response
     }
   }

@@ -15,7 +15,7 @@ export type WorkspaceSettings = {
   llm: { provider?: LlmProvider; model?: string; apiKey?: string; baseUrl?: string }
   github: { repo?: string; token?: string; branch?: string; docsRoot?: string }
   stripe: { webhookSecret?: string }
-  runner: { targetUrl?: string; timeoutSec?: number }
+  runner: { baselineUrl?: string; targetUrl?: string; timeoutSec?: number }
   /** Names a model gave to keyword groups. Keyed by group id. */
   intentLabels: Record<string, string>
   /** Draft the top fixes in the background when a model is available. On unless set to false. */
@@ -49,7 +49,21 @@ export type FixRecord = {
   draftError?: string
   prUrl?: string
   publishedAt?: number
+  /** Traffic can change the suggested destination after confirmation. */
+  publishedRedirect?: string
   updatedAt: number
+}
+
+export type Experiment = {
+  readonly id: string
+  readonly title: string
+  readonly goal: string
+  readonly goalLabel: string
+  readonly baselineUrl: string
+  readonly previewUrl: string
+  readonly agentLabel: string
+  readonly illustrative?: boolean
+  readonly model?: string
 }
 
 export type RunRecord = {
@@ -59,6 +73,8 @@ export type RunRecord = {
   readonly phase: 'before' | 'after'
   readonly agent: string
   readonly task: string
+  /** Snapshot at queue time. Older, unpaired runs lack this field. */
+  readonly experiment?: Experiment
   status: 'queued' | 'running' | 'done' | 'failed'
   reachedStep?: string
   converted?: boolean
@@ -95,6 +111,7 @@ export class Store {
       CREATE TABLE IF NOT EXISTS fixes (workspace_id TEXT NOT NULL, key TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (workspace_id, key));
       CREATE TABLE IF NOT EXISTS runs (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, fix_key TEXT NOT NULL, created_at INTEGER NOT NULL, body TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS runs_fix ON runs (workspace_id, fix_key);
+      CREATE INDEX IF NOT EXISTS runs_created ON runs (workspace_id, created_at);
     `)
   }
 
@@ -184,12 +201,12 @@ export class Store {
     return added
   }
 
-  events(siteIds: readonly string[], from: number, to: number): StoredEvent[] {
+  events(siteIds: readonly string[], from: number, to: number, kind?: StoredEvent['kind']): StoredEvent[] {
     if (siteIds.length === 0) return []
     const marks = siteIds.map(() => '?').join(',')
     return this.db
-      .prepare(`SELECT body FROM events WHERE site_id IN (${marks}) AND ts >= ? AND ts <= ? ORDER BY ts`)
-      .all(...siteIds, from, to)
+      .prepare(`SELECT body FROM events WHERE site_id IN (${marks}) AND ts >= ? AND ts <= ?${kind ? ' AND kind = ?' : ''} ORDER BY ts`)
+      .all(...siteIds, from, to, ...(kind ? [kind] : []))
       .map((r) => JSON.parse(String(r.body)) as StoredEvent)
   }
 
@@ -240,5 +257,10 @@ export class Store {
       ? this.db.prepare('SELECT body FROM runs WHERE workspace_id = ? AND fix_key = ? ORDER BY created_at').all(workspaceId, fixKey)
       : this.db.prepare('SELECT body FROM runs WHERE workspace_id = ? ORDER BY created_at').all(workspaceId)
     return rows.map((r) => JSON.parse(String(r.body)) as RunRecord)
+  }
+
+  runsBetween(workspaceId: string, from: number, to: number): RunRecord[] {
+    return this.db.prepare('SELECT body FROM runs WHERE workspace_id = ? AND created_at BETWEEN ? AND ? ORDER BY created_at DESC, rowid DESC')
+      .all(workspaceId, from, to).map((r) => JSON.parse(String(r.body)) as RunRecord)
   }
 }

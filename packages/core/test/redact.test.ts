@@ -45,6 +45,7 @@ test('a task keeps its meaning after redaction', () => {
 test('query strings drop sensitive parameters and scan the rest', () => {
   expect(redactQuery('?q=usage+billing&api_key=abc123&to=a@b.co').text).toBe('q=usage+billing&api_key=[REDACTED]&to=[EMAIL_1]')
   expect(redactQuery('').text).toBe('')
+  expect(redactQuery('a%40b.co&%74oken=hidden&c%40d.co=1').text).toBe('[EMAIL_1]&%74oken=[REDACTED]&[EMAIL_1]=1')
 })
 
 test('paths are scanned after decoding', () => {

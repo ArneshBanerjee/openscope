@@ -73,6 +73,8 @@ export const isDownload = (path: string) => DOWNLOAD.test(path)
 /** The plain name of one event. */
 export const stepName = (e: StoredEvent, rules: readonly StepRule[] = DEFAULT_STEP_RULES): string => {
   switch (e.kind) {
+    case 'choice':
+      return 'product choice'
     case 'intent':
       return 'intent declared'
     case 'search':

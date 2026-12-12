@@ -1,3 +1,4 @@
+import { currencyOf, revenueIn } from './revenue.ts'
 import type { Session } from './journey.ts'
 
 /**
@@ -112,6 +113,7 @@ export const assignIntents = (
 
 export const groupIntents = (sessions: readonly Session[], options: IntentOptions = {}): IntentGroup[] => {
   const conversionStep = options.conversionStep ?? 'first_payment'
+  const currency = currencyOf('', sessions)
   const assigned = assignIntents(sessions, options.definitions)
   const groups = new Map<string, { label: string; sessions: Session[] }>()
   for (const s of sessions) {
@@ -131,7 +133,7 @@ export const groupIntents = (sessions: readonly Session[], options: IntentOption
         sessions: g.sessions.length,
         converted,
         conversion: converted / g.sessions.length,
-        revenue: g.sessions.reduce((sum, s) => sum + s.revenue, 0),
+        revenue: g.sessions.reduce((sum, s) => sum + revenueIn(s, currency), 0),
         quotes: [...new Set(newest.map((s) => s.intent!))].slice(0, 3),
         sessionIds: newest.map((s) => s.id),
       }

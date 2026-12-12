@@ -47,7 +47,7 @@ export const DEFAULT_FUNNEL: readonly FunnelStep[] = [
     // The work before an install is finding and reading, which is what a person calls discovery.
     phase: 'Discovery',
     match: [
-      { step: 'installed' },
+      { step: 'installed', ok: true },
       { kind: 'request', method: 'GET', ok: true, pathPattern: '\\.(tgz|tar\\.gz|zip|whl|dmg|pkg|exe|msi|deb|rpm)$|/(dl|download|downloads|releases)/' },
       { kind: 'request', ok: true, pathPattern: '/cli/init$' },
     ],
@@ -56,7 +56,7 @@ export const DEFAULT_FUNNEL: readonly FunnelStep[] = [
     id: 'signed_in',
     label: 'Signed in',
     phase: 'Sign-in',
-    match: [{ step: 'signed_in' }, { kind: 'request', method: 'POST', ok: true, pathPattern: '/(device/(poll|token)|oauth/token|login)$' }],
+    match: [{ step: 'signed_in', ok: true }, { kind: 'request', method: 'POST', ok: true, pathPattern: '/(device/(poll|token)|oauth/token|login)$' }],
   },
   { id: 'first_payment', label: 'First payment', phase: 'First payment', match: [{ nthPayment: 1 }] },
   { id: 'second_payment', label: 'Second payment', phase: 'Second payment', match: [{ nthPayment: 2 }] },

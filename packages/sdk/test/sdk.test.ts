@@ -177,3 +177,68 @@ test('published corrected pages go to agents as markdown, and people still get t
   const person = await app(new Request('https://docs.x.test/docs/api-keys', { headers: { 'user-agent': CHROME } }))
   expect(await person.text()).toBe('<html>old page</html>')
 })
+
+test('the finder serves browser requests without sending queries or intake text by default', async () => {
+  const { ar, sent } = collector({ docsFinder: { pages: [{ path: '/billing', title: 'Billing' }] } })
+  const app = ar.handler(() => new Response('unexpected'))
+  const headers = { 'user-agent': CHROME }
+  const result = await app(new Request('https://x.test/api/docs/find?q=billing', { headers }))
+  expect(await result.json()).toMatchObject({ results: [{ path: '/billing' }] })
+  const intake = await app(new Request('https://x.test/.well-known/agent-task', { method: 'POST', body: 'Billing', headers }))
+  expect(intake.status).toBe(202)
+  await ar.close()
+  expect(sent()).toEqual([])
+})
+
+test('the finder and product search distinguish unknown results from no matches and remove query strings', async () => {
+  const { ar, sent } = collector({ docsFinder: { pages: [{ path: '/billing?view=monthly', title: 'Billing' }] } })
+  const app = ar.handler(() => new Response('unexpected'))
+  for (const q of ['billing', 'unmatched']) {
+    await app(new Request('https://x.test/api/docs/find?q=' + q, { headers: { 'user-agent': 'curl/8' } }))
+  }
+  ar.search('meter')
+  ar.search('payments', { resultPaths: ['/pay?q=1', 'https://outside.test', '//other.test', '/docs#terms'] })
+  ar.search('external', { resultPaths: ['https://outside.test'] })
+  await ar.close()
+  expect(sent().map((e) => e.resultPaths)).toEqual([['/billing'], [], undefined, ['/pay', '/docs'], undefined])
+  expect(sent()[0]).not.toHaveProperty('query')
+})
+
+test('only a published redirect records a guided path', async () => {
+  const events: any[] = []
+  const { ar } = collector({
+    applyFixes: true,
+    fetch: async (url, init) => {
+      if (String(url).endsWith('/live')) return Response.json({ pages: [], redirects: [{ from: '/old', to: '/new?test=1', status: 308 }] })
+      events.push(...JSON.parse(String(init?.body)).events)
+      return new Response('{}')
+    },
+  })
+  await ar.refreshFixes()
+  const app = ar.handler(() => Response.redirect('https://x.test/new'))
+  for (const path of ['/old', '/other']) await app(new Request('https://x.test' + path))
+  await ar.close()
+  expect(events.map((e) => e.redirectPath)).toEqual(['/new', undefined])
+})
+
+test('invalid requests cannot discard valid neighbours and HTTP events respect maxBatch', async () => {
+  const errors: unknown[] = []
+  const { ar, sent } = collector({ maxBatch: 2, onError: (e) => errors.push(e) })
+  ar.track('valid')
+  const app = ar.handler(() => new Response('ok'))
+  await app(new Request('https://x.test/docs?q=' + 'a'.repeat(2050)))
+  await app(new Request('https://x.test/docs'))
+  expect(sent().map((e) => e.kind)).toEqual(['step', 'request'])
+  expect(errors).toHaveLength(1)
+  expect(String(errors[0])).toMatch(/query/)
+  await ar.close()
+})
+
+test('an account callback failure leaves the product response intact', async () => {
+  const errors: unknown[] = []
+  const { ar } = collector({ accountOf: () => { throw new Error('unavailable') }, onError: (e) => errors.push(e) })
+  const response = await ar.handler(() => new Response('ok'))(new Request('https://x.test/docs'))
+  expect(await response.text()).toBe('ok')
+  expect(errors).toHaveLength(1)
+  await ar.close()
+})

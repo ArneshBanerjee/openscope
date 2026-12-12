@@ -24,6 +24,12 @@ export type AgentRule = {
 }
 
 export const AGENTS: readonly AgentRule[] = [
+  // https://docs.arcjet.com/bot-protection/ai-agents/ documents Muse's signing domain.
+  // Generic browser traffic and shared search providers cannot identify either personal agent.
+  { id: 'muse', name: 'Muse', operator: 'Meta', surface: 'browser', kind: 'agent', signatureHosts: ['muse.ai'], mcpClients: ['muse'] },
+  { id: 'instinct', name: 'Instinct', operator: 'unknown', surface: 'unknown', kind: 'agent', mcpClients: ['instinct'] },
+  { id: 'google-agent', name: 'Google Agent', operator: 'Google', surface: 'browser', kind: 'agent', userAgent: [/\bGoogle-Agent\b/i] },
+  { id: 'grok', name: 'Grok', operator: 'xAI', surface: 'chat', kind: 'agent', userAgent: [/\bgrok-agent\b/i] },
   {
     id: 'claude-code',
     name: 'Claude Code',

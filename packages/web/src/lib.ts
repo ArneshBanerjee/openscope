@@ -18,11 +18,16 @@ const write = (key: string, value: string | undefined) => {
   }
 }
 
+// Each open tab keeps its workspace even when a different tab changes the startup preference.
+let activeWorkspace = read('openscope.workspace')
 export const session = {
   token: () => read('openscope.token'),
   setToken: (t: string | undefined) => write('openscope.token', t),
-  workspace: () => read('openscope.workspace'),
-  setWorkspace: (w: string) => write('openscope.workspace', w),
+  workspace: () => activeWorkspace,
+  setWorkspace: (w: string) => {
+    activeWorkspace = w
+    write('openscope.workspace', w)
+  },
 }
 
 export class ApiError extends Error {
@@ -33,13 +38,10 @@ export class ApiError extends Error {
   }
 }
 
-/**
- * A custom range replaces `days=` on list and summary requests. Lookups of one session or one fix are
- * left alone, so an item outside the range still opens.
- */
+/** A drill-down should show the same time window as the row it came from. */
 const withRange = (path: string) => {
   const r = range
-  if (!r || !/[?&]days=/.test(path) || /^\/api\/(sessions|fixes)\/[^?]/.test(path)) return path
+  if (!r || !/[?&]days=/.test(path)) return path
   return path.replace(/([?&])days=\d+/, `$1from=${r.from}&to=${r.to}`)
 }
 
@@ -242,11 +244,13 @@ export const fmt = {
   pts: (x: number) => `${x >= 0 ? '▲' : '▼'} ${Math.abs(x * 100).toFixed(1)} pts`,
   change: (x: number) => `${x >= 0 ? '▲' : '▼'} ${Math.abs(Math.round(x * 100))}%`,
   money: (minor: number, currency = 'usd', compact = false) => {
-    const value = minor / 100
+    const code = /^[a-z]{3}$/i.test(currency) ? currency.toUpperCase() : 'USD'
+    const places = new Intl.NumberFormat('en-US', { style: 'currency', currency: code }).resolvedOptions().maximumFractionDigits ?? 2
+    const value = minor / 10 ** places
     if (compact && Math.abs(value) >= 1000) {
-      return new Intl.NumberFormat('en-US', { style: 'currency', currency: currency.toUpperCase(), notation: 'compact', maximumFractionDigits: 1 }).format(value)
+      return new Intl.NumberFormat('en-US', { style: 'currency', currency: code, notation: 'compact', maximumFractionDigits: 1 }).format(value)
     }
-    return new Intl.NumberFormat('en-US', { style: 'currency', currency: currency.toUpperCase(), maximumFractionDigits: value >= 100 ? 0 : 2 }).format(value)
+    return new Intl.NumberFormat('en-US', { style: 'currency', currency: code, maximumFractionDigits: value >= 100 ? 0 : places }).format(value)
   },
   clock: (ms: number) => {
     const s = Math.max(0, Math.round(ms / 1000))
@@ -276,4 +280,4 @@ export const fmt = {
 /** "First API call" becomes "first API call" in a sentence, not "first api call". */
 export const lowerFirst = (s: string) => (s ? s[0]!.toLowerCase() + s.slice(1) : s)
 
-export const AGENT_COLORS = ['var(--a1)', 'var(--a2)', 'var(--a3)', 'var(--a4)', 'var(--a5)', 'var(--a6)']
+export const AGENT_COLORS = ['var(--a1)', 'var(--a2)', 'var(--a3)', 'var(--a4)', 'var(--a5)', 'var(--a6)', 'var(--a7)']

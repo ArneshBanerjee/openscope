@@ -1,0 +1,73 @@
+:root {
+  --ink: #132d35;
+  --muted: #526970;
+  --teal: #087c68;
+  --stroke: #dce6e5;
+  --mono: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
+  --sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif;
+  color-scheme: light;
+  font-family: var(--sans);
+  background: #fff;
+  color: var(--ink);
+  scroll-padding-top: 86px;
+  scroll-behavior: smooth;
+  -webkit-font-smoothing: antialiased;
+}
+* { box-sizing: border-box; }
+body, h1, h2, h3, p { margin: 0; }
+body { line-height: 1.55; }
+button, input, textarea, select { font: inherit; color: inherit; }
+button, summary { cursor: pointer; }
+a { color: inherit; text-decoration: none; }
+:focus-visible { outline: 3px solid #2983cf; outline-offset: 4px; }
+.os-wrap { max-width: 1192px; width: calc(100% - 96px); margin-inline: auto; }
+site-header, site-footer { display: block; background: white; position: relative; z-index: 5; }
+site-header { border-bottom: 1px solid var(--stroke); }
+site-header header, site-header nav, site-footer footer, site-footer nav, .os-brand, .os-btn, .os-gh, .os-view { display: flex; align-items: center; }
+site-header header { height: 78px; gap: 25px; font-size: 14px; font-weight: 500; }
+.os-brand { gap: 10px; font-weight: 690; font-size: 21px; line-height: 1.35; letter-spacing: -.048em; }
+site-header nav { margin-right: auto; margin-left: 36px; gap: 31px; color: #375057; }
+site-header nav a:hover, site-header nav a[aria-current], site-footer a:hover, .os-gh:hover { color: var(--teal); }
+.os-gh { gap: 7px; font-weight: 580; }
+.os-gh span { color: var(--muted); font-size: 13px; }
+.os-btn {
+  justify-content: center; gap: 14px; font-size: 15px; font-weight: 580; background: var(--teal);
+  color: white; border: 1px solid #096c5d; box-shadow: inset 0 1px 1px #ffffff27, 0 2px 3px #0d403713;
+  min-height: 48px; padding: 10px 23px; border-radius: 10px; transition: background .2s;
+}
+.os-btn:hover { background: #086653; }
+.os-btn.small { padding: 6px 16px; min-height: 38px; font-size: 14px; border-radius: 8px; }
+.os-btn.light { color: var(--ink); border-color: #d4dfde; background: white; }
+.os-btn.light:hover { background: #f4f8f7; }
+.os-menu { display: none; }
+site-footer { border-top: 1px solid var(--stroke); }
+site-footer footer { justify-content: space-between; padding-block: 45px; gap: 24px; flex-wrap: wrap; }
+site-footer p { font-size: 13px; color: var(--muted); margin-top: 8px; }
+site-footer p a, .os-source { color: var(--teal); }
+site-footer nav { gap: 24px; font-size: 14px; font-weight: 510; }
+.os-view, .os-markdown button, .os-menu { border: 1px solid var(--stroke); background: white; padding: 7px 12px; border-radius: 8px; font-size: 13px; font-weight: 550; }
+.os-view { gap: 8px; }
+.os-markdown { width: min(790px,94vw); color: var(--ink); max-height: 82dvh; padding: 0; border: none; border-radius: 15px; }
+.os-markdown::backdrop { background: #08181fb3; }
+.os-markdown div { position: sticky; top: 0; padding: 12px 20px; background: white; display: flex; gap: 16px; align-items: center; border-bottom: 1px solid var(--stroke); font-size: 14px; }
+.os-markdown b { margin-right: auto; }
+.os-markdown pre { font: 14px/1.75 var(--mono); padding: 16px 24px; white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 960px) {
+  .os-wrap { width: calc(100% - 50px); }
+  site-header header { height: 68px; gap: 14px; }
+  site-header nav { margin-left: 12px; gap: 15px; }
+  .os-gh { display: none; }
+}
+@media (max-width: 760px) {
+  .os-wrap { width: calc(100% - 36px); }
+  site-header header { height: 62px; gap: 8px; }
+  .os-brand { font-size: 19px; margin-right: auto; gap: 7px; }
+  .os-brand img { width: 26px; height: 26px; }
+  .os-menu { display: inline-block; order: 5; padding: 6px 10px; }
+  .os-btn.small { min-height: 34px; font-size: 13px; padding: 4px 11px; }
+  site-header nav { display: none; }
+  site-header .os-menu[aria-expanded=true] + nav { position: absolute; display: grid; inset: 100% 0 auto; background: white; padding: 18px 24px; margin: 0; border-block: 1px solid var(--stroke); box-shadow: 0 10px 25px #1232; }
+  site-footer nav { gap: 18px; flex-wrap: wrap; }
+  site-footer footer { padding-block: 36px; }
+}
+@media (prefers-reduced-motion: reduce) { :root { scroll-behavior: auto; } }

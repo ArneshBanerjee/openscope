@@ -1,6 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link, Toasts } from './components.tsx'
 import { api, ApiError, connectLive, session, useApi, useDays, useLiveState, useLocation, useRange } from './lib.ts'
+import { Discovery } from './pages/Discovery.tsx'
+import { Experiments } from './pages/Experiments.tsx'
 import { Agents } from './pages/Agents.tsx'
 import { Arrivals } from './pages/Arrivals.tsx'
 import { FixDetail, Fixes } from './pages/Fixes.tsx'
@@ -13,15 +15,17 @@ import { Setup } from './pages/Setup.tsx'
 import type { Me } from './types.ts'
 
 const NAV = [
-  { to: '/', label: 'Overview' },
-  { to: '/arrivals', label: 'Arrivals' },
-  { to: '/agents', label: 'Agents' },
-  { to: '/sessions', label: 'Sessions' },
-  { to: '/intents', label: 'Intents' },
-  { to: '/revenue', label: 'Revenue' },
-  { to: '/fixes', label: 'Fixes' },
-  { to: '/setup', label: 'Setup' },
-  { to: '/settings', label: 'Settings' },
+  { to: '/', label: 'Overview', icon: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z' },
+  { to: '/arrivals', label: 'Arrivals', icon: 'M2 12h5l3-8 4 16 3-8h5' },
+  { to: '/sessions', label: 'Sessions', icon: 'M5 5h11a3.5 3.5 0 0 1 0 7H8a3.5 3.5 0 0 0 0 7h11 M16 16l3 3-3 3' },
+  { to: '/discovery', label: 'Discovery', icon: 'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0Z M16 8l-2 6-6 2 2-6z' },
+  { to: '/agents', label: 'Agents', icon: 'M5 7h14a2 2 0 0 1 2 2v9H3V9a2 2 0 0 1 2-2ZM12 3v4M8 11v3M16 11v3' },
+  { to: '/intents', label: 'Intents', icon: 'M4 4h16v13H9l-5 4z M8 9h8M8 12h4' },
+  { to: '/revenue', label: 'Revenue', icon: 'M3 20h18M6 16v-4m6 4V8m6 8V4' },
+  { to: '/fixes', label: 'Fixes', icon: 'M21 4l-5 5-2-2 4-5a6 6 0 0 0-8 7l-7 8a2.8 2.8 0 1 0 4 4l8-8a6 6 0 0 0 6-9z' },
+  { to: '/experiments', label: 'Experiments', icon: 'M8 3h8M10 3v6L4 19q-1 2 2 2h12q3 0 2-2L14 9V3M8 14h8' },
+  { to: '/setup', label: 'Setup', icon: 'M8 7l-5 5 5 5m8-10 5 5-5 5M14 4l-4 16' },
+  { to: '/settings', label: 'Settings', icon: 'M3 7h5m4 0h9M3 17h10m4 0h4M12 7a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM17 17a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z' },
 ]
 
 const route = (path: string): { title: string; crumb?: string; node: ReactNode } => {
@@ -32,6 +36,10 @@ const route = (path: string): { title: string; crumb?: string; node: ReactNode }
       return { title: 'Overview', node: <Overview /> }
     case 'arrivals':
       return { title: 'Arrivals', node: <Arrivals /> }
+    case 'discovery':
+      return { title: 'Discovery', node: <Discovery /> }
+    case 'experiments':
+      return { title: 'Experiments', node: <Experiments /> }
     case 'agents':
       return { title: 'Agents', node: <Agents /> }
     case 'sessions':
@@ -106,6 +114,8 @@ export const App = () => {
       return false
     }
   })
+  const [mobileMenu, setMobileMenu] = useState(false)
+  useEffect(() => { setMobileMenu(false) }, [location])
   const [demoBusy, setDemoBusy] = useState(false)
   const demo = me.data?.workspaces.find((w) => w.name === 'Ledgerly (demo)')
   const inDemo = !!demo && me.data?.workspaceId === demo.id
@@ -122,6 +132,10 @@ export const App = () => {
     }
   }
   const toggleSidebar = () => {
+    if (window.matchMedia('(max-width: 760px)').matches) {
+      setMobileMenu((v) => !v)
+      return
+    }
     setCollapsed((c) => {
       try {
         localStorage.setItem('openscope.sidebar', c ? 'open' : 'collapsed')
@@ -132,20 +146,25 @@ export const App = () => {
     })
   }
   useEffect(() => {
-    if (me.data) connectLive()
+    if (me.data) {
+      session.setWorkspace(me.data.workspaceId)
+      connectLive()
+    }
   }, [me.data])
   if (me.error instanceof ApiError && me.error.status === 401) return <SignIn onDone={() => setAuthed((n) => n + 1)} />
   const { title, crumb, node } = route(location)
   const path = location.split('?')[0]!
   return (
-    <div className={`shell ${collapsed ? 'collapsed' : ''}`}>
+    <div className={`shell ${collapsed ? 'collapsed' : ''} ${mobileMenu ? 'menu-open' : ''}`}>
+      {mobileMenu && <button className="menu-shade" aria-label="Close menu" onClick={() => setMobileMenu(false)} />}
       <aside className="side">
         <div className="brand">
           <img src="/favicon.svg" alt="" /> OpenScope
         </div>
-        <nav className="nav stack" style={{ gap: 2 }}>
+        <nav className="nav" aria-label="Dashboard">
           {NAV.map((n) => (
             <Link key={n.to} to={n.to} className={(n.to === '/' ? path === '/' : path.startsWith(n.to)) ? 'active' : ''}>
+              <svg width="17" height="17" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={n.icon} /></svg>
               {n.label}
             </Link>
           ))}
@@ -179,7 +198,7 @@ export const App = () => {
       </aside>
       <div className="main">
         <header className="top">
-          <button className="btn" aria-label={collapsed ? 'Show the sidebar' : 'Hide the sidebar'} title={collapsed ? 'Show the sidebar' : 'Hide the sidebar'} onClick={toggleSidebar} style={{ padding: '4px 8px' }}>
+          <button className="btn" aria-label="Toggle navigation" title={collapsed ? 'Show the sidebar' : 'Hide the sidebar'} onClick={toggleSidebar} style={{ padding: '4px 8px' }}>
             ☰
           </button>
           <h1>
@@ -190,11 +209,11 @@ export const App = () => {
           <span className="live" title={live === 'on' ? 'Receiving arrivals live' : 'Live updates are not connected'}>
             <span className={`dot ${live === 'on' ? 'on' : ''}`} /> {live === 'on' ? 'Live' : 'Offline'}
           </span>
-          <span className="muted small" title="The time window">
+          <span className="muted small window-date" title="The time window">
             {day(range.from)} – {day(range.to)}
           </span>
           {picking ? (
-            <span className="row-flex">
+            <span className="row-flex date-picker">
               <input type="date" aria-label="From" defaultValue={iso(range.from)} max={iso(Date.now())} id="range-from" />
               <input type="date" aria-label="To" defaultValue={iso(range.to)} max={iso(Date.now())} id="range-to" />
               <button
@@ -224,7 +243,7 @@ export const App = () => {
           </div>
         </header>
         <Toasts />
-        <main className="page">{me.error && !(me.error instanceof ApiError && me.error.status === 401) ? <div className="banner warn">Cannot reach the OpenScope server: {me.error.message}</div> : node}</main>
+        <main className="page" key={path}>{me.error && !(me.error instanceof ApiError && me.error.status === 401) ? <div className="banner warn">Cannot reach the OpenScope server: {me.error.message}</div> : node}</main>
       </div>
     </div>
   )

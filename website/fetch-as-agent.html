@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="referrer" content="no-referrer">
+    <title>Fetch as Agent · OpenScope</title>
+    <meta name="description" content="Preview a public page as Markdown, numbered lines and article text. Compare five simulated agent views and see which instructions get cut off.">
+    <link rel="alternate" type="text/markdown" href="/fetch-as-agent.md">
+    <link rel="canonical" href="https://openscope-oss.vercel.app/fetch-as-agent">
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="/site.css">
+    <link rel="stylesheet" href="/reader.css">
+    <script type="module" src="/site.js"></script>
+    <script type="module" src="/reader.js"></script>
+  </head>
+  <body>
+    <site-header></site-header>
+    <main id="reader">
+      <div class="reader-intro">
+        <p class="reader-kicker">Fetch as Agent</p>
+        <h1>What can agents <em>read?</em></h1>
+        <p>Compare five simulated views of a page. See which links, instructions and examples survive each reading format.</p>
+        <form id="url-form" autocomplete="off">
+          <div class="reader-entry">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>
+            <input id="page-url" name="url" type="text" inputmode="url" autocapitalize="off" spellcheck="false" aria-label="Public page URL" placeholder="docs.example.com/quickstart" maxlength="2048" required>
+            <button class="reader-action" type="submit">Read page <span aria-hidden="true">→</span></button>
+          </div>
+          <p class="reader-fine">Public HTTPS pages up to 800 KB. Keep private URLs and tokens out of this field.</p>
+        </form>
+        <p id="reader-error" role="alert" hidden></p>
+        <details id="paste">
+          <summary>Paste HTML or Markdown instead</summary>
+          <form id="paste-form">
+            <textarea id="source" required maxlength="819200" spellcheck="false" aria-label="HTML or Markdown" placeholder="Paste a page or an excerpt"></textarea>
+            <div><span class="reader-fine">Pasted text stays in this tab.</span><button class="reader-action" type="submit">Preview text</button></div>
+          </form>
+        </details>
+        <noscript>Enable JavaScript to use the reader.</noscript>
+      </div>
+      <div id="results" hidden>
+        <div class="reader-summary">
+          <div>
+            <p id="reader-origin" class="reader-kicker" role="status"></p>
+            <h2 id="reader-title" tabindex="-1"></h2>
+          </div>
+          <ul id="reader-stats" aria-label="Page details"></ul>
+        </div>
+        <div class="reader-workbench">
+          <div id="profiles" role="group" aria-label="Simulated reading format"></div>
+          <div class="reader-pane">
+            <div class="reader-toolbar">
+              <strong id="reader-mode"></strong>
+              <button id="copy" type="button">Copy text</button>
+            </div>
+            <pre id="reader-text" tabindex="0" aria-label="Text preview"></pre>
+            <div class="reader-bottom"><span id="reader-count"></span><span id="reader-trim"></span></div>
+          </div>
+        </div>
+        <p id="reader-note" aria-live="polite"></p>
+        <div class="reader-advice">
+          <h2>What to check</h2>
+          <ul id="reader-tips"></ul>
+        </div>
+      </div>
+      <details class="reader-method">
+        <summary>How these previews work</summary>
+        <p>OpenScope makes one public request under its own name and follows up to three HTTPS redirects. It reads the initial response without running JavaScript, signing in or loading images. The tool keeps no page history.</p>
+        <p>Each profile applies a simplified text conversion and an illustrative character budget. These are simulations. Real agents can retrieve other sections, summarize content, use different limits or see a different response. No AI provider receives your page from this tool.</p>
+        <p>HTML extraction skips scripts and common hidden elements. It can miss complex layouts. Link destinations omit query strings and relative links may be simplified. The preview counts characters after conversion.</p>
+      </details>
+    </main>
+    <site-footer></site-footer>
+  </body>
+</html>

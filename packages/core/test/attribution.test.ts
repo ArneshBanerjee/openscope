@@ -1,6 +1,15 @@
 import { expect, test } from 'vitest'
 import { attribute, strongest } from '../src/attribution.ts'
 
+test('personal agents need a verified operator or an explicit declaration', () => {
+  expect(attribute({ verifiedOperator: 'muse.ai', userAgent: 'Mozilla/5.0' })).toMatchObject({ agentId: 'muse', label: 'verified' })
+  expect(attribute({ mcpClient: 'Instinct' })).toMatchObject({ agentId: 'instinct', label: 'declared' })
+  expect(attribute({ userAgent: 'Mozilla/5.0' })).toBeUndefined()
+  expect(attribute({ verifiedOperator: 'crawler.exa.ai' })?.agentId).toBe('signed:crawler.exa.ai')
+  expect(attribute({ userAgent: 'Google-Agent/1.0' })).toMatchObject({ agentId: 'google-agent', label: 'declared' })
+  expect(attribute({ userAgent: 'grok-agent' })).toMatchObject({ agentId: 'grok', label: 'declared' })
+})
+
 test('a verified signature names the operator and beats the user agent', () => {
   const a = attribute({ verifiedOperator: 'chatgpt.com', userAgent: 'Mozilla/5.0 Chrome/140' })
   expect(a).toMatchObject({ agentId: 'chatgpt', label: 'verified' })

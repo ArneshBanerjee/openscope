@@ -14,7 +14,7 @@ export const Sessions = () => {
   const [days] = useDays()
   const q = useQuery()
   const params = new URLSearchParams({ days: String(days), limit: '200' })
-  for (const k of ['agent', 'stoppedAt', 'intent', 'q', 'blocker', 'reached']) {
+  for (const k of ['agent', 'stoppedAt', 'intent', 'q', 'blocker', 'reached', 'landing']) {
     const v = q.get(k)
     if (v) params.set(k, v)
   }
@@ -37,7 +37,7 @@ export const Sessions = () => {
 
   const steps = (summary.data?.funnelSteps ?? []).filter((s) => s.id !== 'mcp_connected')
   const nowLive = (live.data?.arrivals ?? []).filter((a) => a.live)
-  const shown = (list.data?.sessions ?? []).filter((s) => !q.get('reached') || s.reached.includes(q.get('reached')!))
+  const shown = list.data?.sessions ?? []
   return (
     <>
       <div className="card">
@@ -92,7 +92,7 @@ export const Sessions = () => {
           </select>
           <select value={q.get('reached') ?? ''} onChange={(e) => setQuery({ reached: e.target.value })} aria-label="Reached">
             <option value="">Reached</option>
-            {steps.map((s) => (
+            {summary.data?.funnelSteps.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.label}
               </option>
@@ -114,6 +114,9 @@ export const Sessions = () => {
               </option>
             ))}
           </select>
+          {q.get('landing') ? (
+            <button className="btn" onClick={() => setQuery({ landing: undefined })}>Landed on {q.get('landing')} ×</button>
+          ) : null}
           {q.get('blocker') ? (
             <button className="btn" onClick={() => setQuery({ blocker: undefined })}>
               Blocker filter ✕
@@ -138,7 +141,8 @@ export const Sessions = () => {
               {shown.map((s) => (
                 <tr key={s.id} className="click" onClick={() => navigate(`/sessions/${encodeURIComponent(s.id)}`)}>
                   <td>
-                    <AgentIcon name={s.agent.name} />
+                    <AgentName name={s.agent.name} />
+                    <div><LabelChip label={s.agent.label} /></div>
                   </td>
                   <td className="small" style={{ maxWidth: 380 }}>
                     {s.intent ? s.intent : s.inferredIntent ? (
@@ -266,14 +270,14 @@ export const Session = ({ id }: { id: string }) => {
               {data.failedCalls.failed} of {data.failedCalls.of}
             </dd>
             <dt>Revenue</dt>
-            <dd>{data.revenue > 0 ? fmt.money(data.revenue, data.currency) : '—'}</dd>
+            <dd>{Object.entries(data.revenueByCurrency).map(([code, amount]) => fmt.money(amount, code)).join(' · ') || '—'}</dd>
             <dt>Evidence</dt>
             <dd className="small muted">{data.agent.evidence}</dd>
           </dl>
         </div>
         {data.searches.length > 0 ? (
           <div className="card">
-            <h2>What it searched for</h2>
+            <h2>What it searched for <Link to={`/discovery?q=${encodeURIComponent(data.searches[0]!)}`}>Results ↗</Link></h2>
             {data.searches.map((s, i) => (
               <div key={i} className="mono small">
                 {s}

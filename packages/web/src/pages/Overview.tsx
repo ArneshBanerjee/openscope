@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { AgentName, Change, ColumnFunnel, Empty, ErrorBox, LabelChip, Link, Loading, Stat } from '../components.tsx'
+import { AgentName, evidenceLabels, Change, ColumnFunnel, Empty, ErrorBox, LabelChip, Link, Loading, Stat } from '../components.tsx'
 import { FixDialog } from '../dialog.tsx'
 import { api, fmt, lowerFirst, navigate, session, useApi, useDays, useLive } from '../lib.ts'
 import type { SessionSummary, Summary } from '../types.ts'
@@ -53,7 +53,7 @@ export const Overview = () => {
       {open ? <FixDialog fixKey={open} onClose={() => setOpen(undefined)} onPublished={summary.reload} /> : null}
       <div className="grid g4">
         <Stat
-          label="Traffic"
+          label="Agent sessions"
           aside={
             <span className="live">
               <span className={`dot ${o.live > 0 ? 'on' : ''}`} /> {o.live} live
@@ -81,7 +81,12 @@ export const Overview = () => {
           value={main ? main.label : '—'}
           sub={main ? `${fmt.pct(main.sessions / Math.max(totalIntents, 1), 0)} of ${fmt.n(totalIntents)} intents` : 'No stated tasks yet'}
         />
-        <div className={`card stat ${biggest ? 'clickcard' : ''}`} onClick={() => biggest && setOpen(biggest.key)} role={biggest ? 'button' : undefined} tabIndex={biggest ? 0 : undefined}>
+        <div className={`card stat ${biggest ? 'clickcard' : ''}`} onClick={() => biggest && setOpen(biggest.key)} role={biggest ? 'button' : undefined} tabIndex={biggest ? 0 : undefined} onKeyDown={(event) => {
+          if (biggest && (event.key === 'Enter' || event.key === ' ')) {
+            event.preventDefault()
+            setOpen(biggest.key)
+          }
+        }}>
           <div className="label">
             <span>Biggest fix {biggest ? '↗' : ''}</span>
           </div>
@@ -102,9 +107,9 @@ export const Overview = () => {
 
       <div className="card section">
         <h2>
-          Funnel <span className="faint small">{fmt.n(o.sessions)} sessions</span>
+          Funnel by agent <span className="faint small">{fmt.n(o.sessions)} sessions</span>
         </h2>
-        <ColumnFunnel rows={s.funnel} agents={s.agents.map((a) => ({ label: a.label, sessions: a.sessions }))} />
+        <ColumnFunnel rows={s.funnel} agents={s.agents} />
       </div>
 
       <div className="grid g2 section">
@@ -170,7 +175,7 @@ export const Overview = () => {
               {s.agents.slice(0, 6).map((a) => (
                 <tr key={a.key} className="click" onClick={() => navigate(`/sessions?agent=${encodeURIComponent(a.key)}`)}>
                   <td>
-                    <AgentName name={a.label} />
+                    <AgentName name={a.label} /><div className="small muted">{evidenceLabels(a)}</div>
                   </td>
                   <td className="num">{fmt.n(a.sessions)}</td>
                   <td className="num">{fmt.pct(a.conversion, 0)}</td>

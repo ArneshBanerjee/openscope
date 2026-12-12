@@ -1,3 +1,5 @@
+import { currencyOf, revenueIn } from './revenue.ts'
+import type { Label } from './attribution.ts'
 import type { Session } from './journey.ts'
 
 /** A session whose last event is this recent is shown as live. */
@@ -27,6 +29,7 @@ export const overview = (
   now: number,
   conversionStep = 'first_payment',
 ): Overview => {
+  const currency = currencyOf('', current)
   const converted = current.filter((s) => conversionStep in s.reached).length
   const conversion = conversionOf(current, conversionStep)
   return {
@@ -34,7 +37,7 @@ export const overview = (
     live: current.filter((s) => now - s.endedAt <= LIVE_WINDOW_MS).length,
     converted,
     conversion,
-    revenue: current.reduce((sum, s) => sum + s.revenue, 0),
+    revenue: current.reduce((sum, s) => sum + revenueIn(s, currency), 0),
     ...(previous && previous.length > 0
       ? {
           sessionsChange: current.length / previous.length - 1,
@@ -50,6 +53,7 @@ export const overview = (
 export type BreakdownRow = {
   readonly key: string
   readonly label: string
+  readonly labels?: Partial<Record<Label, number>>
   readonly sessions: number
   readonly converted: number
   readonly conversion: number
@@ -64,6 +68,7 @@ export const breakdown = (
   sessions: readonly Session[],
   keyOf: (s: Session) => { key: string; label: string } | undefined,
   conversionStep = 'first_payment',
+  currency = currencyOf('', sessions),
 ): BreakdownRow[] => {
   const rows = new Map<string, { label: string; sessions: number; converted: number; revenue: number }>()
   for (const s of sessions) {
@@ -72,7 +77,7 @@ export const breakdown = (
     const row = rows.get(k.key) ?? { label: k.label, sessions: 0, converted: 0, revenue: 0 }
     row.sessions++
     if (conversionStep in s.reached) row.converted++
-    row.revenue += s.revenue
+    row.revenue += revenueIn(s, currency)
     rows.set(k.key, row)
   }
   return [...rows.entries()]
@@ -83,6 +88,18 @@ export const breakdown = (
 /** Agents nobody could name are one row. The Agents page splits them by behaviour. */
 export const byAgent = (s: Session) =>
   s.agent.agentId.startsWith('unnamed:') ? { key: 'unnamed', label: 'Unnamed' } : { key: s.agent.agentId, label: s.agent.name }
+/** Different sessions for the same agent may have different evidence. */
+export const breakdownByAgent = (sessions: readonly Session[], step: string, currency?: string) => {
+  const labels = new Map<string, Partial<Record<Label, number>>>()
+  for (const s of sessions) {
+    const { key } = byAgent(s)
+    const counts = labels.get(key) ?? {}
+    counts[s.agent.label] = (counts[s.agent.label] ?? 0) + 1
+    labels.set(key, counts)
+  }
+  return breakdown(sessions, byAgent, step, currency).map(row => ({ ...row, labels: labels.get(row.key)! }))
+}
+
 export const byLandingPage = (s: Session) => (s.landingPath ? { key: s.landingPath, label: s.landingPath } : undefined)
 export const bySurface = (s: Session) => ({ key: s.agent.surface, label: s.agent.surface })
 export const byDiscovery = (s: Session) => ({ key: s.discovery.via, label: s.discovery.via })

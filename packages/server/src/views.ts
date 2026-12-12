@@ -5,7 +5,7 @@ const wireOf = (e: Session['events'][number]) =>
 
 /** A session without its events, for lists. */
 export const sessionSummary = (s: Session, now: number, funnel: readonly FunnelStep[] = DEFAULT_FUNNEL) => {
-  const last = s.events.at(-1)
+  const last = s.events.findLast((e) => e.ts <= s.endedAt)
   const chain = funnel.filter((f) => !f.independent)
   const stage = [...chain].reverse().find((f) => f.id in s.reached)
   return {
@@ -31,6 +31,7 @@ export const sessionSummary = (s: Session, now: number, funnel: readonly FunnelS
     blockers: s.blockers.length,
     failedCalls: s.blockers.filter((b) => b.kind === 'failed_call').length,
     revenue: s.revenue,
+    revenueByCurrency: s.revenueByCurrency,
     currency: s.currency,
     payments: s.payments,
     mcpConnected: s.mcpConnected,
@@ -43,8 +44,9 @@ export const sessionDetail = (s: Session, funnel: readonly FunnelStep[], now: nu
   const live = now - s.endedAt <= LIVE_WINDOW_MS
   const items = timeline(s, funnel, { live, conversionStep })
   const lastStep = funnel.filter((f) => !f.independent).reverse().find((step) => step.id in s.reached)
-  const failed = s.events.filter((e) => e.kind === 'request' && (e.status ?? 0) >= 400 && e.method && e.method !== 'GET')
-  const calls = s.events.filter((e) => e.kind === 'request' && e.method && e.method !== 'GET')
+  // Device-code polls can return a 4xx while awaiting approval.
+  const calls = s.events.filter((e) => e.kind === 'request' && e.method && e.method !== 'GET' && stepName(e) !== 'poll')
+  const failed = calls.filter((e) => (e.status ?? 0) >= 400)
   return {
     ...sessionSummary(s, now, funnel),
     stepper: funnel.map((f) => ({ id: f.id, label: f.label, at: s.reached[f.id], independent: f.independent === true })),

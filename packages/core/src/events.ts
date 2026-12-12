@@ -16,6 +16,8 @@ export const EventKind = z.enum([
   'search',
   /** The task the agent was given, in the person's words. */
   'intent',
+  /** One selection observed in an evaluation, even when no website was visited. */
+  'choice',
   /** A product step only the product can see: installed, signed in, first API call. */
   'step',
   /** Links the session to an account, so later payments can find it. */
@@ -38,6 +40,10 @@ export const IncomingEvent = z.object({
   method: z.string().max(16).optional(),
   host: z.string().max(255).optional(),
   path: short.optional(),
+  /** Returned documentation paths. An empty array records zero hits, omission means unknown. */
+  resultPaths: z.array(short.min(1)).max(100).optional(),
+  /** Internal target of a redirect served by a published fix. */
+  redirectPath: short.optional(),
   query: short.optional(),
   status: z.number().int().min(100).max(599).optional(),
   durationMs: z.number().nonnegative().optional(),
@@ -47,13 +53,17 @@ export const IncomingEvent = z.object({
   userAgent: z.string().max(1024).optional(),
   /** The caller's address. The server turns it into a keyed hash and never stores it. */
   ip: z.string().max(64).optional(),
-  /** Request headers for Web Bot Auth. Only these three are kept. */
+  /** Request headers for Web Bot Auth, discarded after verification. */
   signature: z.string().max(4096).optional(),
   signatureInput: z.string().max(4096).optional(),
   signatureAgent: z.string().max(1024).optional(),
 
   step: z.string().max(64).optional(),
   text: z.string().max(4096).optional(),
+  choiceSource: z.enum(['memory', 'search', 'unknown']).optional(),
+  selection: z.enum(['own', 'competitor', 'diy']).optional(),
+  product: z.string().trim().min(1).max(128).optional(),
+  segment: z.string().trim().min(1).max(128).optional(),
   accountId: z.string().max(256).optional(),
   /** Minor units, so cents and paise add up without floating point. */
   amount: z.number().int().optional(),
@@ -72,6 +82,16 @@ export const IncomingEvent = z.object({
   sessionHint: z.string().max(256).optional(),
   /** Set by the agent runner, so test runs never mix with real traffic. */
   runId: z.string().max(128).optional(),
+}).superRefine((event, ctx) => {
+  if (event.kind !== 'choice') return
+  for (const field of ['text', 'choiceSource', 'selection'] as const) {
+    if (!event[field]?.trim()) ctx.addIssue({ code: 'custom', path: [field], message: 'Required for a choice' })
+  }
+  if (event.selection === 'diy' && event.product) {
+    ctx.addIssue({ code: 'custom', path: ['product'], message: 'Omit the product for DIY' })
+  } else if ((event.selection === 'own' || event.selection === 'competitor') && !event.product) {
+    ctx.addIssue({ code: 'custom', path: ['product'], message: 'Name the selected product' })
+  }
 })
 export type IncomingEvent = z.infer<typeof IncomingEvent>
 
@@ -79,7 +99,7 @@ export const IncomingBatch = z.object({ events: z.array(IncomingEvent).min(1).ma
 export type IncomingBatch = z.infer<typeof IncomingBatch>
 
 /** What the server stores, after redaction and attribution. */
-export type StoredEvent = Omit<IncomingEvent, 'ip' | 'signature' | 'signatureInput'> & {
+export type StoredEvent = Omit<IncomingEvent, 'ip' | 'signature' | 'signatureInput' | 'signatureAgent'> & {
   readonly siteId: string
   /** Keyed hash of the address. Joins requests without keeping the address. */
   readonly ipHash?: string

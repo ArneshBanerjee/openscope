@@ -143,3 +143,36 @@ test('a missing page is not also a markdown problem', () => {
   const [j] = buildSessions([ev({ kind: 'request', ts: s(0), path: '/docs/nope', status: 404, accept: 'text/markdown', contentType: 'text/html', userAgent: CODEX, ipHash: 'ip-m' })])
   expect(j!.blockers.map((b) => b.kind)).toEqual(['not_found'])
 })
+
+test('a payment follows its account even when another customer shares the same IP', () => {
+  for (const delay of [1, 3600]) {
+    const sessions = buildSessions([
+      ev({ kind: 'request', ts: s(0), ipHash: 'shared', accountId: 'a', sessionHint: 'one', userAgent: CODEX }),
+      ev({ kind: 'request', ts: s(delay), ipHash: 'shared', accountId: 'b', sessionHint: 'two', userAgent: 'Claude-User' }),
+      ev({ kind: 'payment', ts: s(delay + 1), accountId: 'a', source: 'stripe', amount: 5000 }),
+    ])
+    expect(sessions).toHaveLength(2)
+    expect(sessions.find((x) => x.agent.agentId === 'codex')).toMatchObject({ revenue: 5000, accountIds: ['a'] })
+    expect(sessions.find((x) => x.agent.agentId === 'claude')).toMatchObject({ revenue: 0, accountIds: ['b'] })
+  }
+})
+
+test('repeated trials with the same account keep their own measurements', () => {
+  const sessions = buildSessions([
+    ev({ kind: 'request', ts: s(1), accountId: 'shared', runId: 'before', userAgent: 'openscope-runner (api:openai)' }),
+    ev({ kind: 'payment', ts: s(2), accountId: 'shared', amount: 100 }),
+    ev({ kind: 'request', ts: s(3), accountId: 'shared', runId: 'after', userAgent: 'openscope-runner (api:openai)' }),
+    ev({ kind: 'payment', ts: s(4), accountId: 'shared', amount: 200 }),
+  ])
+  expect(sessions.map((x) => [x.runId, x.revenue])).toEqual([['after', 200], ['before', 100]])
+})
+
+test('failed tracked steps do not count as reaching the default milestones', () => {
+  const [j] = buildSessions([
+    ev({ kind: 'request', ts: s(0), ipHash: 'a', userAgent: CODEX }),
+    ev({ kind: 'step', ts: s(1), ipHash: 'a', step: 'installed', ok: false }),
+    ev({ kind: 'step', ts: s(2), ipHash: 'a', step: 'signed_in', ok: false }),
+  ])
+  expect(Object.keys(j!.reached)).toEqual(['discovered'])
+  expect(j!.blockers).toHaveLength(2)
+})

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Diff, Link, toast } from './components.tsx'
-import { api, fmt, lowerFirst, useApi } from './lib.ts'
+import { api, fmt, lowerFirst, useApi, useDays } from './lib.ts'
 import type { FixDetail, Providers, Summary } from './types.ts'
 
 /**
@@ -9,8 +9,9 @@ import type { FixDetail, Providers, Summary } from './types.ts'
  */
 export const FixDialog = ({ fixKey, onClose, onPublished }: { fixKey: string; onClose: () => void; onPublished?: () => void }) => {
   const path = `/api/fixes/${encodeURIComponent(fixKey)}`
-  const fix = useApi<FixDetail>(`${path}?days=30`)
-  const summary = useApi<Summary>('/api/summary?days=30&fixes=0&intents=0')
+  const [days] = useDays()
+  const fix = useApi<FixDetail & { revision: string }>(`${path}?days=${days}`)
+  const summary = useApi<Summary>(`/api/summary?days=${days}&fixes=0&intents=0`)
   const providers = useApi<Providers>('/api/providers')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
@@ -42,8 +43,8 @@ export const FixDialog = ({ fixKey, onClose, onPublished }: { fixKey: string; on
     setBusy(true)
     setError(undefined)
     try {
-      await api(`${path}/publish`, { method: 'POST', json: {} })
-      toast(`${record?.draft?.title ?? f?.action} · live in production`)
+      const result = await api<{ message: string }>(`${path}/publish?days=${days}`, { method: 'POST', json: { revision: f?.revision } })
+      toast(result.message)
       onPublished?.()
       onClose()
     } catch (e) {
@@ -108,7 +109,7 @@ export const FixDialog = ({ fixKey, onClose, onPublished }: { fixKey: string; on
                 <span>
                   {change.provider === 'rule' ? 'Redirect' : 'Docs patch'} · <span className="mono">{servePath ?? change.file}</span>
                 </span>
-                <span className={published ? 'islive' : 'inpreview'}>{published ? 'Live' : 'In preview'}</span>
+                <span className={published ? 'islive' : 'inpreview'}>{published ? 'Published' : 'In preview'}</span>
               </div>
               <Diff {...(change.before !== undefined ? { before: change.before } : {})} after={change.after} />
             </>
@@ -122,6 +123,7 @@ export const FixDialog = ({ fixKey, onClose, onPublished }: { fixKey: string; on
               ) : null}
             </p>
           ) : null}
+          {fix.error ? <p className="down small">{fix.error.message}</p> : null}
           {error ? <p className="down small">{error}</p> : null}
         </div>
         <footer>
@@ -132,8 +134,8 @@ export const FixDialog = ({ fixKey, onClose, onPublished }: { fixKey: string; on
           <button className="btn" onClick={onClose}>
             Cancel
           </button>
-          <button className="btn primary" disabled={busy || !change || published} onClick={confirm}>
-            {published ? 'Live' : 'Confirm'}
+          <button className="btn primary" disabled={busy || record?.drafting || !change || published} onClick={confirm}>
+            {published ? 'Published' : 'Confirm'}
           </button>
         </footer>
       </div>

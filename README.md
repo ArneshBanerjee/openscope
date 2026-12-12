@@ -5,16 +5,18 @@ See how AI agents use your product.
 [![check](https://github.com/ArneshBanerjee/openscope/actions/workflows/check.yml/badge.svg)](https://github.com/ArneshBanerjee/openscope/actions/workflows/check.yml)
 [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-Agents such as Claude Code, Codex and Cursor now read docs, sign up and pay on behalf of people.
-Normal analytics miss them, because agents do not run page scripts. OpenScope records them on your
-server and shows you:
+OpenScope collects requests on your server, including visits that never run a page script.
+Follow an agent from a docs search to its first payment and inspect the request where it stopped.
 
-- which agents arrive, live, and what task each one was given;
-- every step of each journey, and where it stopped;
-- conversion and revenue by agent and by task;
-- the fixes that would help most, drafted for you, live after one click.
+- **Discovery** shows search queries, results opened or skipped, 404s and redirects followed.
+  Add your own evaluations to compare product choices by task, segment and month.
+- **Sessions** links each step to the agent's stated or inferred task and the evidence for its identity.
+- **Revenue** breaks down attributed payments by currency, agent, task and landing page.
+- **Fixes and Experiments** help you draft improvements and compare two deployments on the same task.
 
-Free, open source and self-hosted. Website: [openscope-oss.vercel.app](https://openscope-oss.vercel.app)
+Free, MIT-licensed and self-hosted. [Product tour](https://openscope-oss.vercel.app/#product) ·
+[Fetch as Agent](https://openscope-oss.vercel.app/fetch-as-agent) ·
+[Database benchmark](https://openscope-oss.vercel.app/benchmark)
 
 ![Overview](docs/assets/overview.png)
 
@@ -25,12 +27,12 @@ You need [Node.js](https://nodejs.org) 22.18 or newer.
 ```bash
 git clone https://github.com/ArneshBanerjee/openscope.git
 cd openscope
-npm install
+npm ci
 npm start
 ```
 
 Open http://localhost:4318. To look around with sample data, turn on **Demo** at the bottom of the
-sidebar.
+sidebar. Set `OPENSCOPE_ADMIN_TOKEN` before making the dashboard accessible to others.
 
 ## Connect your product
 
@@ -55,13 +57,17 @@ sidebar.
 4. Optional: add the docs finder to your `llms.txt`, so agents tell you their task. See
    [the guide](docs/GUIDE.md#the-docs-finder).
 
-Agents that visit now appear under **Sessions**.
+Agents that visit now appear under **Sessions**. The example opts into published fixes and redirects.
+Omit `applyFixes` to collect traffic only.
 
 ## Drafting fixes
 
 Fixes are drafted by a model. If [Claude Code](https://claude.com/claude-code) is installed and
 signed in on the same machine, OpenScope uses it with no API key. You can also add an Anthropic,
 OpenAI or Gemini key in **Settings**.
+
+To run a comparison, connect two instrumented test URLs in Settings and start a paired run from a fix.
+[Experiments](docs/GUIDE.md#experiments) separates collector observations from model self-reports.
 
 ## Try it with a real agent
 
@@ -88,7 +94,8 @@ docker run -p 4318:4318 -v openscope-data:/data -e OPENSCOPE_ADMIN_TOKEN=choose-
 
 - [Guide](docs/GUIDE.md): collectors, models, fixes, privacy and settings.
 - [Contributing](CONTRIBUTING.md)
-- [How it compares with the demo it follows](docs/PARITY.md)
+- [Public feature comparison and limits](docs/PARITY.md)
+- [Field guides](https://openscope-oss.vercel.app/blog)
 
 ## License
 

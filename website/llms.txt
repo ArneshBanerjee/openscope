@@ -1,0 +1,17 @@
+# OpenScope
+
+> Open-source, self-hosted analytics for AI agents. Track docs searches, product requests, MCP calls, funnel steps and attributed revenue.
+
+## Get started
+
+- [Quickstart](https://openscope-oss.vercel.app/index.md)
+- [Source and installation](https://github.com/ArneshBanerjee/openscope)
+- [Collector and server guide](https://raw.githubusercontent.com/ArneshBanerjee/openscope/main/docs/GUIDE.md)
+- [Agent identification rules](https://github.com/ArneshBanerjee/openscope/blob/main/packages/core/src/agents.ts)
+
+## Tools and research
+
+- [Fetch as Agent](https://openscope-oss.vercel.app/fetch-as-agent.md)
+- [Database documentation benchmark](https://openscope-oss.vercel.app/benchmark.md)
+- [Benchmark snapshot with evidence links](https://openscope-oss.vercel.app/benchmark.json)
+- [Field guides](https://openscope-oss.vercel.app/blog.md)

@@ -99,6 +99,8 @@ test('drafting with Claude Code, then publishing as a GitHub pull request', asyn
   expect(drafted.draft.after).toContain('Authorization: Bearer')
   expect(drafted.draft.after).toContain('```bash')
 
+  const stale = await app.request(`${path}/publish`, { method: 'POST', body: JSON.stringify({ revision: 'previous-draft' }) })
+  expect(stale.status).toBe(409)
   const published = await app.request(`${path}/publish`, { method: 'POST' })
   expect(await published.json()).toMatchObject({ status: 'published', prUrl: 'https://github.com/acme/docs/pull/7' })
   const put = github.find((g) => g.method === 'PUT')!
@@ -106,6 +108,7 @@ test('drafting with Claude Code, then publishing as a GitHub pull request', asyn
   expect(put.body.branch).toMatch(/^openscope\/fix-/)
   expect(github.find((g) => g.url.endsWith('/pulls'))!.body).toMatchObject({ base: 'main' })
   expect((await get(`${path}?days=7`)).body.impact).toBeDefined()
+  expect((await app.request(`${path}/draft`, { method: 'POST', body: '{}' })).status).toBe(400)
   // The corrected page is live for agents at once, at the path they read before failing.
   const live: any = await (await app.request('/v1/fixes/live', { headers: { 'x-openscope-key': site.ingestKey } })).json()
   expect(live.pages).toEqual([{ path: '/docs/api-keys', content: drafted.draft.after, contentType: 'text/markdown; charset=utf-8' }])
@@ -146,13 +149,14 @@ test('the API agent loop stays on the target, sends the run header, and stops on
     '{"action": "http", "url": "https://evil.example.com/steal"}',
     'thinking out loud',
     '{"action": "http", "method": "POST", "url": "https://api.x.test/v1/meters", "body": "{}"}',
+    '{"action": "http", "method": "POST", "url": "https://docs.x.test/v1/meters", "body": "{}"}',
     '{"action": "done", "success": true, "summary": "Created a meter."}',
   ]
   const outcome = await runApiAgent(
     { runId: 'run_1', agent: 'api:anthropic', task: 'Create a meter', targetUrl: 'https://docs.x.test', timeoutMs: 1000, settings: {} as never, fetcher },
     async () => replies.shift()!,
   )
-  expect(seen.map((s) => s.url)).toEqual(['https://docs.x.test/llms.txt', 'https://api.x.test/v1/meters'])
+  expect(seen.map((s) => s.url)).toEqual(['https://docs.x.test/llms.txt', 'https://docs.x.test/v1/meters'])
   expect(seen.every((s) => s.run === 'run_1')).toBe(true)
   expect(outcome.selfReport).toEqual({ success: true, summary: 'Created a meter.' })
 })
@@ -164,4 +168,106 @@ test('parseDraft reads bare and fenced JSON, even when the page has its own fenc
   expect(parseDraft('```json\n' + page + '\n```')?.content).toContain('echo hi')
   expect(parseDraft('Here: {"file": "x.md", "content": "b"} done')).toEqual({ file: 'x.md', content: 'b' })
   expect(parseDraft('no json')).toBeUndefined()
+})
+
+test('fixes honour exact dates and resolve the default currency', async () => {
+  const { send, get, store, workspace } = withFixes()
+  store.saveSettings(workspace.id, { ...store.settings(workspace.id), autoDraft: false })
+  await send(traffic())
+  const early = await get(`/api/fixes?from=${T0 - 10}&to=${T0 + 100}`)
+  expect(early.body.currency).toBe('usd')
+  expect(early.body.fixes).toHaveLength(1)
+  expect(early.body.fixes[0]).toMatchObject({ key: AUTH_KEY, sessionsLost: 1 })
+  const detail = await get(`/api/fixes/${encodeURIComponent(AUTH_KEY)}?from=${T0 - 10}&to=${T0 + 100}`)
+  expect(detail.body.sessionsLost).toBe(1)
+  expect((await get(`/api/fixes?from=${T0 - 1000}&to=${T0 - 100}`)).body.fixes).toEqual([])
+})
+
+test('a test has no implicit production target and needs two distinct, valid deployments', async () => {
+  const { send, post, workspace, store } = withFixes()
+  await send(traffic())
+  const path = `/api/fixes/${encodeURIComponent(AUTH_KEY)}/test`
+  for (const runner of [
+    {},
+    { targetUrl: 'https://preview.example.com' },
+    { baselineUrl: 'https://test.example.com', targetUrl: 'https://TEST.example.com:443/' },
+    { baselineUrl: 'https://test.example.com', targetUrl: 'https://preview.example.com?key=hidden' },
+  ]) {
+    store.saveSettings(workspace.id, { ...store.settings(workspace.id), runner })
+    expect((await post(path, { phase: 'both', runs: 1 })).status).toBe(400)
+  }
+  expect(store.runs(workspace.id)).toEqual([])
+})
+
+test('paired experiments pin the same redacted task, goal and deployments, and separate collector lift from self-reports', async () => {
+  const seen: { task: string; variant: string }[] = []
+  const runner = { baselineUrl: 'https://old.example.test', targetUrl: 'https://new.example.test' }
+  const { send, post, get, workspace, store } = withFixes({
+    fetcher: async () => new Response(''),
+    run: async ({ runId, task, targetUrl }) => {
+      seen.push({ task, variant: targetUrl })
+      if (seen.length <= 2) {
+        const before = targetUrl === runner.baselineUrl
+        const metadata = { runId, userAgent: 'openscope-runner (api:openai)' }
+        await send([
+          { ...metadata, source: 'http', kind: 'request', path: '/llms.txt', status: 200, ts: T0 + 119_000, id: runId },
+          ...(before ? [] : [{ ...metadata, source: 'track', kind: 'payment', amount: 100, currency: 'usd', ts: T0 + 119_500, id: runId + '-paid' }]),
+        ])
+      }
+      if (seen.length > 4) throw new Error('Request failed for person@example.com')
+      return { transcript: 'person@example.com', selfReport: { success: targetUrl === runner.baselineUrl } }
+    },
+  })
+  store.saveSettings(workspace.id, { ...store.settings(workspace.id), autoDraft: false, runner })
+  await send(traffic())
+  const path = `/api/fixes/${encodeURIComponent(AUTH_KEY)}/test`
+  expect((await post(path, { agent: 'unavailable', runs: 2, phase: 'both' })).status).toBe(400)
+  expect((await post(path, { runs: 0, phase: 'both' })).status).toBe(400)
+  const response = await post(path, { agent: 'claude-code', phase: 'both', runs: 3, task: 'Subscribe person@example.com' })
+  expect(response.status).toBe(202)
+  store.saveSettings(workspace.id, { ...store.settings(workspace.id), runner: {} })
+  await waitFor(async () => store.runs(workspace.id).every((r) => r.finishedAt !== undefined))
+  expect(seen.map((r) => r.variant)).toEqual(Array(3).fill([runner.baselineUrl, runner.targetUrl]).flat())
+  expect(new Set(seen.map((r) => r.task))).toEqual(new Set(['Subscribe [EMAIL_1]']))
+  expect(JSON.stringify(store.runs(workspace.id))).not.toContain('person@example.com')
+  const result = await get('/api/experiments')
+  expect(result.body.experiments).toHaveLength(1)
+  expect(result.body.experiments[0]).toMatchObject({
+    title: expect.any(String), baselineUrl: runner.baselineUrl, previewUrl: runner.targetUrl,
+    goal: 'first_payment', pending: 0, lift: 1, reportedLift: -1,
+    before: { total: 3, failed: 1, collector: { total: 1, passed: 0 }, reported: { total: 1, passed: 1 } },
+    after: { total: 3, failed: 1, collector: { total: 1, passed: 1 }, reported: { total: 1, passed: 0 } },
+  })
+  const other = store.createWorkspace('Other', T0 + 1)
+  expect((await get('/api/experiments', { 'x-workspace': other.id })).body.experiments).toEqual([])
+  expect((await get(`/api/experiments?from=${T0}&to=${T0 + 3000}`)).body.experiments).toEqual([])
+  expect((await get('/api/summary')).body.overview.converted).toBe(2)
+})
+
+test('demo comparisons are labelled, link to a real demo blocker, and keep both deployments unset', async () => {
+  const { post, get } = withFixes({ env: { OPENSCOPE_CLAUDE_BIN: '/no-claude' } })
+  const demo = await (await post('/api/demo', {})).json() as { id: string }
+  const headers = { 'x-workspace': demo.id }
+  const result = await get('/api/experiments?days=1', headers)
+  expect(result.body.targets).toBeUndefined()
+  const [sample] = result.body.experiments
+  expect(sample).toMatchObject({ illustrative: true, before: { collector: { passed: 5 } }, after: { collector: { passed: 10 } } })
+  expect((await get(`/api/fixes/${encodeURIComponent(sample.fixKey)}`, headers)).status).toBe(200)
+})
+
+test('a sibling preview or a model reply without a request cannot pass a baseline run', async () => {
+  const replies = [
+    '{"action":"http","url":"https://docs.example.test/preview/llms.txt"}',
+    '{"action":"done","success":true}',
+  ]
+  const seen: string[] = []
+  const input = {
+    runId: 'run_2', agent: 'api:openai', task: 'Test sign-in', targetUrl: 'https://docs.example.test/baseline',
+    timeoutMs: 1000, settings: {} as never, fetcher: (async (url: URL) => {
+      seen.push(url.href)
+      return new Response('test')
+    }) as typeof fetch,
+  }
+  await expect(runApiAgent(input, async () => replies.shift()!)).rejects.toThrow('without contacting')
+  expect(seen).toEqual([])
 })

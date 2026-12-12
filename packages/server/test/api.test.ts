@@ -154,3 +154,15 @@ test('the version comes from the package', async () => {
   const { get } = setup()
   expect((await get('/api/me')).body.version).toMatch(/^\d+\.\d+\.\d+$/)
 })
+
+test('reached and landing filters apply before counting or taking a page', async () => {
+  const { get, send } = setup()
+  const visit = (id: string, path: string, ts: number) =>
+    ({ id, path, ts, userAgent: CODEX, source: 'http', kind: 'request', method: 'GET', sessionHint: id })
+  await send([visit('old', '/downloads/sdk.zip', T0), visit('new', '/docs', T0 + 3000)])
+  for (const param of ['reached=installed', 'landing=%2Fdownloads%2Fsdk.zip']) {
+    const { body } = await get('/api/sessions?limit=1&' + param)
+    expect(body.total).toBe(1)
+    expect(body.sessions[0].id).toBe('old')
+  }
+})

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ErrorBox, Loading } from '../components.tsx'
+import { ErrorBox, Link, Loading } from '../components.tsx'
 import { api, session, useApi } from '../lib.ts'
 import type { Me, Providers } from '../types.ts'
 
@@ -11,7 +11,7 @@ type Settings = {
   llm: { provider?: string; model?: string; apiKey?: string; baseUrl?: string }
   github: { repo?: string; token?: string; branch?: string; docsRoot?: string }
   stripe: { webhookSecret?: string }
-  runner?: { targetUrl?: string; timeoutSec?: number }
+  runner?: { baselineUrl?: string; targetUrl?: string; timeoutSec?: number }
   autoDraft?: boolean
   sessionGapMinutes?: number
 }
@@ -25,6 +25,7 @@ export const Settings = () => {
   const [draft, setDraft] = useState<Settings>()
   const [saved, setSaved] = useState<Record<string, number>>({})
   const [error, setError] = useState<string>()
+  const [runnerError, setRunnerError] = useState<string>()
   const [funnelText, setFunnelText] = useState('')
   const [intentsText, setIntentsText] = useState('')
   const [site, setSite] = useState({ name: '', host: '' })
@@ -34,9 +35,10 @@ export const Settings = () => {
     setFunnelText(JSON.stringify(settings.data.funnel, null, 2))
     setIntentsText(JSON.stringify(settings.data.intents, null, 2))
   }, [settings.data])
+  const ready = !!draft && !!me.data
   useEffect(() => {
-    if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView()
-  }, [draft])
+    if (ready && location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView({ block: 'center' })
+  }, [ready])
 
   if (settings.error) return <ErrorBox error={settings.error} />
   if (!draft || !me.data) return <Loading />
@@ -45,15 +47,19 @@ export const Settings = () => {
     setError(undefined)
     try {
       const next = await api<Settings>('/api/settings', { method: 'PUT', json: patch })
-      setDraft(next)
+      // Saving runner settings should preserve unsaved work in the other sections.
+      const changed = Object.fromEntries(Object.keys(patch).map((key) => [key, next[key as keyof Settings]]))
+      setDraft((current) => current ? { ...current, ...changed } : next)
       setSaved((s) => ({ ...s, [section]: Date.now() }))
       providers.reload()
     } catch (e) {
       setError((e as Error).message)
     }
   }
-  const field = <K extends 'llm' | 'github' | 'stripe' | 'runner'>(section: K, key: string, value: string) =>
+  const field = <K extends 'llm' | 'github' | 'stripe' | 'runner'>(section: K, key: string, value: string) => {
+    setSaved((s) => ({ ...s, [section]: 0 }))
     setDraft((d) => (d ? { ...d, [section]: { ...(d[section] ?? {}), [key]: value } } : d))
+  }
 
   return (
     <div className="stack" style={{ gap: 16, maxWidth: 860 }}>
@@ -237,14 +243,19 @@ export const Settings = () => {
         <h2>
           Agent test runs <Saved at={saved.runner} />
         </h2>
+        <p className="muted small">Deploy the unchanged version and the proposed fix to two separate test URLs. Use test data and a collector on each deployment. OpenScope runs the same task on both when you start a comparison from a fix.</p>
         <div className="grid g2">
           <label className="field">
-            Preview URL agents test against
+            Baseline URL · original
+            <input type="text" value={draft.runner?.baselineUrl ?? ''} placeholder="https://baseline.docs.example.com" onChange={(e) => field('runner', 'baselineUrl', e.target.value)} />
+          </label>
+          <label className="field">
+            Preview URL · proposed change
             <input type="text" value={draft.runner?.targetUrl ?? ''} placeholder="https://preview.docs.example.com" onChange={(e) => field('runner', 'targetUrl', e.target.value)} />
           </label>
           <label className="field">
             Timeout per run, in seconds
-            <input type="text" value={String(draft.runner?.timeoutSec ?? '')} placeholder="300" onChange={(e) => field('runner', 'timeoutSec', e.target.value)} />
+            <input type="number" min={1} max={3600} value={String(draft.runner?.timeoutSec ?? '')} placeholder="300" onChange={(e) => field('runner', 'timeoutSec', e.target.value)} />
           </label>
         </div>
         <p className="muted small">
@@ -255,9 +266,32 @@ export const Settings = () => {
             </span>
           ))}
         </p>
-        <button className="btn primary" onClick={() => save('runner', { runner: { ...draft.runner, ...(draft.runner?.timeoutSec ? { timeoutSec: Number(draft.runner.timeoutSec) } : {}) } })}>
+        <p className="muted small">Enter distinct HTTP or HTTPS URLs without credentials, queries or fragments. Keep each test inside its deployment’s origin and path.</p>
+        <button className="btn primary" onClick={() => {
+          setRunnerError(undefined)
+          const baselineUrl = draft.runner?.baselineUrl?.trim() ?? ''
+          const targetUrl = draft.runner?.targetUrl?.trim() ?? ''
+          const timeoutSec = Number(draft.runner?.timeoutSec || 300)
+          if (!Number.isInteger(timeoutSec) || timeoutSec < 1 || timeoutSec > 3600) {
+            setRunnerError('Set the timeout between 1 and 3,600 seconds.')
+            return
+          }
+          try {
+            const urls = [baselineUrl, targetUrl].map((url) => new URL(url))
+            if (urls.some((u) => !/^https?:$/.test(u.protocol) || u.username || u.password || /[?#]/.test(u.href)) ||
+                new Set(urls.map((u) => u.href.replace(/\/+$/, ''))).size < 2) throw new Error()
+          } catch {
+            if (baselineUrl || targetUrl) {
+              setRunnerError('Set two distinct HTTP(S) URLs without credentials, queries or fragments.')
+              return
+            }
+          }
+          void save('runner', { runner: { baselineUrl, targetUrl, timeoutSec } })
+        }}>
           Save runner settings
         </button>
+        {runnerError ? <div className="down small" role="alert">{runnerError}</div> : null}
+        {saved.runner ? <Link className="btn" to="/experiments">Experiments →</Link> : null}
       </div>
 
       <div className="card" id="stripe">

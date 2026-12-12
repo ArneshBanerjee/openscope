@@ -164,8 +164,7 @@ export const redactText = (input: string): Redacted => {
 
 /**
  * Redact a query string. Values of sensitive parameters go whatever they hold, and every other value
- * is scanned like text. Keys are kept, because "which parameter did the agent get wrong" is the
- * question a fix needs answered.
+ * is scanned like text. A search form may also put the entire query in a bare parameter.
  */
 export const redactQuery = (query: string): Redacted => {
   const raw = query.startsWith('?') ? query.slice(1) : query
@@ -173,8 +172,16 @@ export const redactQuery = (query: string): Redacted => {
   const kinds = new Set<SensitiveKind>()
   const parts = raw.split('&').map((pair) => {
     const eq = pair.indexOf('=')
-    if (eq < 0) return pair
-    const key = pair.slice(0, eq)
+    const rawKey = eq < 0 ? pair : pair.slice(0, eq)
+    const safe = redactPath(rawKey)
+    for (const k of safe.kinds) kinds.add(k)
+    if (eq < 0) return safe.text
+    let key = rawKey
+    try {
+      key = decodeURIComponent(rawKey)
+    } catch {
+      // Malformed keys still get scanned in their original spelling.
+    }
     let value: string
     try {
       value = decodeURIComponent(pair.slice(eq + 1).replaceAll('+', ' '))
@@ -183,11 +190,11 @@ export const redactQuery = (query: string): Redacted => {
     }
     if (SENSITIVE_PARAMS.test(key)) {
       kinds.add('SECRET')
-      return `${key}=[REDACTED]`
+      return `${safe.text}=[REDACTED]`
     }
     const r = redactText(value)
     for (const k of r.kinds) kinds.add(k)
-    return r.kinds.length > 0 ? `${key}=${r.text}` : pair
+    return `${safe.text}=${r.kinds.length > 0 ? r.text : pair.slice(eq + 1)}`
   })
   return { text: parts.join('&'), kinds: [...kinds] }
 }

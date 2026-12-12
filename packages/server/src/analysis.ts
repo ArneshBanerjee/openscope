@@ -1,9 +1,10 @@
 import {
   breakdown,
   buildSessions,
-  byAgent,
+  breakdownByAgent,
   byLandingPage,
   computeFunnel,
+  currencyOf,
   groupIntents,
   overview,
   rankFixes,
@@ -42,14 +43,14 @@ export class Analyzer {
   analyze(workspaceId: string, window: Window, options: { siteId?: string | undefined; runs?: boolean } = {}): Analysis {
     const siteIds = this.store.sites(workspaceId).map((s) => s.id).filter((id) => !options.siteId || id === options.siteId)
     const count = this.store.eventCount(siteIds)
-    const key = `${workspaceId}|${options.siteId ?? ''}|${window.from}|${window.to}|${options.runs ? 1 : 0}`
+    const settings = this.store.settings(workspaceId)
+    const key = `${workspaceId}|${options.siteId ?? ''}|${window.from}|${window.to}|${options.runs ? 1 : 0}|${settings.currency}|${settings.sessionGapMinutes}|${JSON.stringify(settings.funnel)}`
     const hit = this.cache.get(key)
     if (hit && hit.count === count && Date.now() - hit.at < 5000) return hit.value
 
-    const settings = this.store.settings(workspaceId)
     const span = window.to - window.from
     const events = this.store.events(siteIds, window.from - span - LOOKBACK, window.to)
-    const all = buildSessions(events, { funnel: settings.funnel, ...(settings.sessionGapMinutes ? { gapMs: settings.sessionGapMinutes * 60_000 } : {}) }).filter((s) => (options.runs ? true : !s.runId))
+    const all = buildSessions(events, { funnel: settings.funnel, currency: settings.currency, ...(settings.sessionGapMinutes ? { gapMs: settings.sessionGapMinutes * 60_000 } : {}) }).filter((s) => (options.runs ? true : !s.runId))
     const sessions = all.filter((s) => s.startedAt >= window.from && s.startedAt <= window.to)
     const previous = all.filter((s) => s.startedAt >= window.from - span && s.startedAt < window.from)
     const knownPaths = [
@@ -62,16 +63,7 @@ export class Analyzer {
   }
 }
 
-/**
- * The currency to show: the one set in Settings, else the one most payments arrive in, else USD.
- * A product that charges in euros should not see dollar signs because nobody changed a setting.
- */
-export const currencyOf = (settingsCurrency: string, sessions: readonly Session[]): string => {
-  if (settingsCurrency) return settingsCurrency
-  const counts = new Map<string, number>()
-  for (const s of sessions) if (s.currency) counts.set(s.currency.toLowerCase(), (counts.get(s.currency.toLowerCase()) ?? 0) + 1)
-  return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'usd'
-}
+export { currencyOf }
 
 export const summarize = (store: Store, workspaceId: string, a: Analysis, now: number) => {
   const settings = store.settings(workspaceId)
@@ -82,7 +74,7 @@ export const summarize = (store: Store, workspaceId: string, a: Analysis, now: n
   )
   const intents = groupIntents(a.sessions, { definitions: settings.intents, conversionStep: step, labels: settings.intentLabels })
   const fixes = rankFixes(a.sessions, { windowMs: a.window.to - a.window.from, knownPaths: a.knownPaths, conversionStep: step })
-  const agents = breakdown(a.sessions, byAgent, step)
+  const agents = breakdownByAgent(a.sessions, step)
   return {
     overview: overview(a.sessions, a.previous, now, step),
     funnel,

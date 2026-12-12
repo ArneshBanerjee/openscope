@@ -4,6 +4,7 @@ import { AGENTS } from './agents.ts'
 import type { StoredEvent } from './events.ts'
 import { DEFAULT_FUNNEL, reachedSteps, type FunnelStep } from './funnel.ts'
 import { looksLikeApi, normalizePath } from './paths.ts'
+import { paymentAmounts } from './revenue.ts'
 import { isDownload } from './steps.ts'
 
 export type BlockerKind =
@@ -66,6 +67,7 @@ export type Session = {
   readonly blockers: readonly Blocker[]
   /** The blocker after the last step reached: what most likely ended the journey. */
   readonly stoppedBy?: Blocker
+  readonly revenueByCurrency: Readonly<Record<string, number>>
   readonly revenue: number
   readonly currency?: string
   readonly payments: number
@@ -81,6 +83,7 @@ export type SessionOptions = {
   /** How long after a session a payment still counts for it. */
   readonly paymentWindowMs?: number
   readonly includeCrawlers?: boolean
+  readonly currency?: string
 }
 
 const MINUTE = 60_000
@@ -102,14 +105,16 @@ export const buildSessions = (events: readonly StoredEvent[], options: SessionOp
   const gap = options.gapMs ?? 30 * MINUTE
   const window = options.paymentWindowMs ?? 30 * DAY
 
-  const attributionOf = new Map<string, Attribution | undefined>()
+  const attributionOf = new Map<StoredEvent, Attribution | undefined>()
   const relevant: StoredEvent[] = []
   for (const e of events) {
+    // These are separate evaluations. Joining by a shared account would manufacture a visit.
+    if (e.kind === 'choice') continue
     const a = attribute(
       { userAgent: e.userAgent, mcpClient: e.mcpClient, mcpClientVersion: e.mcpClientVersion, verifiedOperator: e.verifiedOperator, accept: e.accept, path: e.path },
       rules,
     )
-    attributionOf.set(e.id, a)
+    attributionOf.set(e, a)
     // A request from a person carries nothing an agent journey needs. Product events are kept even
     // without a name, because they are how a journey learns it reached a step.
     if (e.kind === 'request' && !a) continue
@@ -117,7 +122,7 @@ export const buildSessions = (events: readonly StoredEvent[], options: SessionOp
     relevant.push(e)
   }
 
-  const groups = joinByIdentity(relevant)
+  const groups = joinByIdentity(relevant, gap)
   const sessions: Session[] = []
   for (const group of groups) {
     const sorted = [...group].sort((a, b) => a.ts - b.ts || a.id.localeCompare(b.id))
@@ -131,21 +136,23 @@ export const buildSessions = (events: readonly StoredEvent[], options: SessionOp
       else chunks.push([e])
     }
     for (const p of payments) {
-      const owner = [...chunks].reverse().find((c) => c[0]!.ts <= p.ts && p.ts - c.at(-1)!.ts <= window)
+      // Sharing an address does not make a later customer the owner of a renewal.
+      const owner = chunks.findLast((c) => c[0]!.ts <= p.ts && p.ts - c.at(-1)!.ts <= window &&
+        (!p.accountId || !!p.runId || c.some((e) => e.accountId === p.accountId && e.ts <= p.ts)))
       owner?.push(p)
     }
     for (const chunk of chunks) {
       chunk.sort((a, b) => a.ts - b.ts || a.id.localeCompare(b.id))
-      const agent = strongest(chunk.map((e) => attributionOf.get(e.id)))
+      const agent = strongest(chunk.map((e) => attributionOf.get(e)))
       if (!agent) continue
-      sessions.push(toSession(chunk, agent, funnel))
+      sessions.push(toSession(chunk, agent, funnel, options.currency))
     }
   }
   return sessions.sort((a, b) => b.startedAt - a.startedAt)
 }
 
-/** Union-find over identities. Two events share a session group if they share any identity. */
-const joinByIdentity = (events: readonly StoredEvent[]): StoredEvent[][] => {
+/** Strong identities can span hosts. An address alone is only evidence within one activity window. */
+const joinByIdentity = (events: readonly StoredEvent[], gap: number): StoredEvent[][] => {
   const parent = new Map<string, string>()
   const find = (x: string): string => {
     let root = x
@@ -167,34 +174,43 @@ const joinByIdentity = (events: readonly StoredEvent[]): StoredEvent[][] => {
     if (ra !== rb) parent.set(ra, rb)
   }
 
-  // Accounts used inside a test run. Their other events (a sign-in, a payment from the product) join
-  // the run through the account only, never through an address that real traffic shares.
-  const runAccounts = new Set(events.flatMap((e) => (e.runId && e.accountId ? [`${e.siteId}:${e.accountId}`] : [])))
-
-  const idsOf = (e: StoredEvent): string[] => {
-    // A test run is its own world. Joining it to real traffic through a shared address would put
-    // the runner's sessions in the live funnel.
-    // An account a test run signed up with belongs to that run, so its payments join the run too.
-    if (e.runId) return e.accountId ? [`run:${e.runId}`, `acct:${e.siteId}:${e.accountId}`] : [`run:${e.runId}`]
-    if (e.accountId && runAccounts.has(`${e.siteId}:${e.accountId}`)) return [`acct:${e.siteId}:${e.accountId}`]
-    const ids: string[] = []
-    if (e.sessionHint) ids.push(`hint:${e.siteId}:${e.sessionHint}`)
-    if (e.accountId) ids.push(`acct:${e.siteId}:${e.accountId}`)
-    if (e.ipHash) ids.push(`ip:${e.siteId}:${e.ipHash}`)
-    if (ids.length === 0) ids.push(`event:${e.id}`)
-    return ids
-  }
-
-  const firstIdOf = new Map<string, string>()
-  for (const e of events) {
-    const ids = idsOf(e)
-    for (const id of ids) add(id)
-    for (const id of ids.slice(1)) union(ids[0]!, id)
-    firstIdOf.set(e.id, ids[0]!)
+  const firstIdOf = new Map<StoredEvent, string>()
+  const runByAccount = new Map<string, string>()
+  const addresses = new Map<string, { last: number; id: string; account?: string; hint?: string }>()
+  for (const e of [...events].sort((a, b) => a.ts - b.ts || Number(!!b.runId) - Number(!!a.runId))) {
+    const account = e.accountId && `acct:${e.siteId}:${e.accountId}`
+    const hint = e.sessionHint && `hint:${e.siteId}:${e.sessionHint}`
+    // A shared test account must not collapse separate trials into a single run.
+    if (e.runId && account) runByAccount.set(account, e.runId)
+    const run = e.runId ?? (account && !e.userAgent && !e.mcpClient ? runByAccount.get(account) : undefined)
+    const id = run ? `run:${e.siteId}:${run}` : account || hint || `event:${e.siteId}:${e.id}`
+    add(id)
+    firstIdOf.set(e, id)
+    if (run) continue
+    if (account && hint) {
+      add(hint)
+      union(account, hint)
+    }
+    if (!e.ipHash) continue
+    const ip = `${e.siteId}:${e.ipHash}`
+    const last = addresses.get(ip)
+    // An IP-only payment can join a visit, but a webhook must never bridge two visitors.
+    if (e.kind === 'payment') {
+      if (!account && !hint && last) union(id, last.id)
+      continue
+    }
+    const same = last && e.ts - last.last <= gap &&
+      !(last.account && account && last.account !== account) && !(last.hint && hint && last.hint !== hint)
+    if (same) union(id, last.id)
+    const next = same ? last : { last: e.ts, id }
+    next.last = e.ts
+    if (account) next.account = account
+    if (hint) next.hint = hint
+    addresses.set(ip, next)
   }
   const groups = new Map<string, StoredEvent[]>()
   for (const e of events) {
-    const root = find(firstIdOf.get(e.id)!)
+    const root = find(firstIdOf.get(e)!)
     const g = groups.get(root)
     if (g) g.push(e)
     else groups.set(root, [e])
@@ -213,8 +229,8 @@ const SEARCH_ENGINES = /(^|\.)(google|bing|duckduckgo|yahoo|brave|kagi|ecosia|ba
 
 export const discover = (first: StoredEvent): Discovery => {
   if (first.kind === 'mcp_connect' || first.kind === 'mcp_tool') return { via: 'your MCP server' }
-  if (first.kind === 'intent' && first.source === 'intake') return { via: 'docs finder' }
-  if (first.kind === 'search') return { via: 'your docs search' }
+  if (first.kind === 'intent' && first.source === 'intake') return { via: isFinder(first) ? 'docs finder' : 'intake endpoint' }
+  if (first.kind === 'search' || searchText(first)) return { via: 'your docs search' }
   const path = first.path ?? ''
   if (path.startsWith('/llms')) return { via: 'llms.txt', detail: path }
   if (path === '/sitemap.xml') return { via: 'sitemap.xml' }
@@ -237,8 +253,10 @@ export const discover = (first: StoredEvent): Discovery => {
 }
 
 /** A search typed into the product, or a query string on a search page. */
-const searchText = (e: StoredEvent): string | undefined => {
-  if (e.kind === 'search') return e.text
+const isFinder = (e: StoredEvent) => e.kind === 'intent' && (e.resultPaths !== undefined || e.path?.includes('/docs/find'))
+
+export const searchText = (e: StoredEvent): string | undefined => {
+  if (e.kind === 'search' || isFinder(e)) return e.text
   if (e.kind !== 'request' || !e.query || !/search/i.test(e.path ?? '')) return undefined
   const match = /(?:^|&|\?)(?:q|query|search|term)=([^&]*)/i.exec(e.query)
   if (!match) return undefined
@@ -315,7 +333,7 @@ export const findBlockers = (events: readonly StoredEvent[]): Blocker[] => {
       lastRead = path
       if (/auth|api-?keys?|keys|tokens?|credentials/i.test(path)) lastAuthRead = path
     }
-    if ((e.kind === 'step' && e.step === 'signed_in') || (e.kind === 'request' && ok && e.method === 'POST' && /\/(device\/(poll|token)|oauth\/token)$/.test(e.path ?? ''))) signinStarted.length = 0
+    if ((e.kind === 'step' && e.step === 'signed_in' && e.ok !== false) || (e.kind === 'request' && ok && e.method === 'POST' && /\/(device\/(poll|token)|oauth\/token)$/.test(e.path ?? ''))) signinStarted.length = 0
   }
   for (const e of signinStarted) {
     push({ kind: 'human_signin', key: 'human_signin', at: e.ts, eventId: e.id, detail: 'Sign-in started and waited for a person' })
@@ -343,9 +361,10 @@ export const inferIntent = (events: readonly StoredEvent[]): string | undefined 
     .join(' › ')
 }
 
-const toSession = (events: readonly StoredEvent[], agent: Attribution, funnel: readonly FunnelStep[]): Session => {
+const toSession = (events: readonly StoredEvent[], agent: Attribution, funnel: readonly FunnelStep[], workspaceCurrency?: string): Session => {
   const first = events[0]!
-  const last = events.at(-1)!
+  // Payments can arrive weeks later. They change the outcome, never the visitor's last activity.
+  const last = events.findLast((e) => e.kind !== 'payment')!
   const reachedMap = reachedSteps(events, funnel)
   const reached = Object.fromEntries(reachedMap)
   // An independent step such as MCP connected is never where a journey stopped.
@@ -364,13 +383,12 @@ const toSession = (events: readonly StoredEvent[], agent: Attribution, funnel: r
     : intentEvent.source === 'mcp'
       ? 'MCP'
       : intentEvent.source === 'intake'
-        ? intentEvent.path?.includes('/docs/find') ? 'docs finder' : 'intake endpoint'
+        ? isFinder(intentEvent) ? 'docs finder' : 'intake endpoint'
         : 'your product'
   const searches = events.flatMap((e) => {
     const s = searchText(e)
     return s ? [s] : []
   })
-  const currency = paid.find((e) => e.currency)?.currency
   const runId = events.find((e) => e.runId)?.runId
   return {
     id: first.id,
@@ -390,8 +408,7 @@ const toSession = (events: readonly StoredEvent[], agent: Attribution, funnel: r
     ...(stoppedAt ? { stoppedAt } : {}),
     blockers,
     ...(stoppedBy ? { stoppedBy } : {}),
-    revenue: paid.reduce((sum, e) => sum + (e.amount ?? 0), 0),
-    ...(currency ? { currency } : {}),
+    ...paymentAmounts(paid, workspaceCurrency),
     payments: paid.length,
     mcpConnected: events.some((e) => e.kind === 'mcp_connect'),
     ...(runId ? { runId } : {}),

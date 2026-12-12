@@ -23,8 +23,12 @@ export type TimelineItem = {
   readonly marks: readonly TimelineMark[]
 }
 
-const money = (amount: number | undefined, currency: string | undefined) =>
-  amount === undefined ? '' : ` ${(amount / 100).toFixed(2)} ${(currency ?? '').toUpperCase()}`.trimEnd()
+const money = (amount: number | undefined, currency: string | undefined) => {
+  if (amount === undefined) return ''
+  const code = currency && /^[a-z]{3}$/i.test(currency) ? currency.toUpperCase() : ''
+  const places = code ? new Intl.NumberFormat('en-US', { style: 'currency', currency: code }).resolvedOptions().maximumFractionDigits ?? 2 : 2
+  return ` ${(amount / 10 ** places).toFixed(places)} ${code}`.trimEnd()
+}
 
 /** One line per event, in the words a person reads a journey in. */
 export const describe = (e: StoredEvent): string => {
@@ -38,6 +42,8 @@ export const describe = (e: StoredEvent): string => {
     }
     case 'search':
       return `searched "${e.text ?? ''}"`
+    case 'choice':
+      return e.selection === 'diy' ? 'built a solution' : `chose ${e.product ?? 'a product'}`
     case 'intent':
       return `task: "${e.text ?? ''}"`
     case 'step':
@@ -100,7 +106,7 @@ export const timeline = (
     stepAt.set(at, list)
   }
   const marked = new Set<number>()
-  const last = session.events.at(-1)
+  const last = session.events.findLast((e) => e.ts <= session.endedAt)
   const items: TimelineItem[] = session.events.map((e, index) => {
     const marks: TimelineMark[] = []
     if (!marked.has(e.ts)) {
@@ -118,7 +124,7 @@ export const timeline = (
       eventId: e.id,
       name: counted[index]!,
       detail: wire(e),
-      phase: goal ? phaseOf(goal) : 'Journey',
+      phase: e.ts > session.endedAt ? 'Attributed payments' : goal ? phaseOf(goal) : 'Journey',
       ts: e.ts,
       offsetMs: e.ts - session.startedAt,
       text: describe(e),
@@ -131,11 +137,13 @@ export const timeline = (
     const conversion = options.conversionStep ?? 'first_payment'
     const done = conversion in session.reached
     const stoppedLabel = funnel.find((s) => s.id === session.stoppedAt)?.label
-    items.push({
+    const insertAt = items.findLastIndex((item) => item.ts <= session.endedAt) + 1
+    const later = done && session.reached[conversion]! > session.endedAt
+    items.splice(insertAt, 0, {
       eventId: `${session.id}:end`,
       name: 'session ended',
-      detail: done ? 'Integration complete' : stoppedLabel ? `Stopped before ${stoppedLabel.charAt(0).toLowerCase()}${stoppedLabel.slice(1)}` : 'Ended',
-      phase: items.at(-1)?.phase ?? 'Journey',
+      detail: later ? 'Payment recorded later' : done ? 'Integration complete' : stoppedLabel ? `Stopped before ${stoppedLabel.charAt(0).toLowerCase()}${stoppedLabel.slice(1)}` : 'Ended',
+      phase: items[insertAt - 1]?.phase ?? 'Journey',
       ts: session.endedAt,
       offsetMs: session.endedAt - session.startedAt,
       text: 'session ended',

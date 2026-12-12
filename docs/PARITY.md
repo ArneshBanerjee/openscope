@@ -1,5 +1,28 @@
 # Parity audit
 
+## Public comparison, 12 December 2026
+
+The [Scope homepage and public console](https://www.tryscope.com/) show a live journey,
+task groups, search results, fixes and experiments. OpenScope already had collectors,
+live sessions, intents, the funnel and fix drafts. These were the most visible gaps.
+
+| Public surface | OpenScope implementation | Boundary |
+|---|---|---|
+| Discovery | Source and landing pages, query history, result states, missing pages and followed redirects | Older records without result lists remain untracked |
+| Experiments | Paired runs on a baseline and preview, with goal, task, completion counts and lift | The operator deploys both variants. Collector observations and self-reports are separate |
+| [Vendor choice research](https://www.tryscope.com/blog) | Agent choices by source, product, task, segment and month | Based on evaluations you record. No guessing decisions from absent traffic |
+| [Fetch as Agent](https://www.tryscope.com/fetch-as-agent) | [Five simulated reading formats](https://openscope-oss.vercel.app/fetch-as-agent), a local paste mode and diagnostics | One public HTTP response. Real vendor retrieval can differ |
+| [Database rankings](https://www.tryscope.com/leaderboard/databases) | [Reproducible documentation benchmark](https://openscope-oss.vercel.app/benchmark) and local analysis of observed trial JSON | The public data measures link discovery. Sign-up, migration, payment and cost results require trial data |
+| [Guides](https://www.tryscope.com/blog) and agent view | [Field guides](https://openscope-oss.vercel.app/blog), Markdown pages and llms.txt | Original examples, research and design |
+
+The [agent rules](../packages/core/src/agents.ts) include a signature-domain rule for Muse
+([reference](https://docs.arcjet.com/bot-protection/ai-agents/)) and exact MCP client declarations
+for Muse and Instinct. Unknown clients remain anonymous. The comparison covers public pages only.
+The historical runs below predate these changes. Current automated coverage includes the SDK,
+analytics, comparison runner with stand-in providers and website tool logic.
+
+## October 2026 audit
+
 Checked on 2026-10-16 against the feature list and the demo table in [`PLAN.md`](PLAN.md). Each row
 says how it was checked:
 
@@ -78,11 +101,10 @@ demo workspace.
 | The fix | Claude Code drafted the auth fix with no API key. Confirm made it live; agents got the corrected page and people the old one |
 | After the fix | A new plain Claude Code run read the corrected `/docs/api-keys` and its first `POST /v1/meters` returned 200, with no 401. 18 steps, 33 s |
 
-## Gaps
+## October test limits
 
 | Gap | Note |
 |---|---|
-| Agent names the demo shows that we cannot match | Muse and Instinct publish no user agent or MCP client name we know of. They appear as Unnamed until a rule is added |
 | Live API keys | Anthropic, OpenAI and Gemini were tested with stubbed transports, not real keys |
 | GitHub, Stripe, Vercel, Cloudflare | Tested with recorded shapes, not live accounts |
 | Web Bot Auth | Tested with the RFC 9421 test key, not a real signing agent |

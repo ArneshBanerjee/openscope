@@ -51,6 +51,7 @@ export type SessionSummary = {
   blockers: number
   failedCalls: number
   revenue: number
+  revenueByCurrency: Record<string, number>
   currency?: string
   payments: number
   mcpConnected: boolean

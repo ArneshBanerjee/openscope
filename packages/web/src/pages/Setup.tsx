@@ -7,20 +7,20 @@ const snippets = (key: string, endpoint: string, origin: string) => ({
   'Express or Node': `import express from 'express'
 import { OpenScope } from '@openscope/sdk'
 
-const openscope = new OpenScope({ key: '${key}', endpoint: '${endpoint}' })
+const openscope = new OpenScope({ key: '${key}', endpoint: '${endpoint}', applyFixes: true })
 const app = express()
 app.use(openscope.node())`,
   Hono: `import { Hono } from 'hono'
 import { OpenScope } from '@openscope/sdk'
 
-const openscope = new OpenScope({ key: '${key}', endpoint: '${endpoint}' })
+const openscope = new OpenScope({ key: '${key}', endpoint: '${endpoint}', applyFixes: true })
 const app = new Hono()
 app.use(openscope.hono())`,
   'Next.js': `// middleware.ts
 import { NextResponse, type NextFetchEvent, type NextRequest } from 'next/server'
 import { OpenScope } from '@openscope/sdk'
 
-const openscope = new OpenScope({ key: '${key}', endpoint: '${endpoint}', trustProxy: true, flushIntervalMs: 0 })
+const openscope = new OpenScope({ key: '${key}', endpoint: '${endpoint}', applyFixes: true, trustProxy: true, flushIntervalMs: 0 })
 
 export default openscope.handler(
   (_request: NextRequest, _event: NextFetchEvent) => NextResponse.next(),
@@ -28,7 +28,7 @@ export default openscope.handler(
 )`,
   'Cloudflare Workers': `import { OpenScope } from '@openscope/sdk'
 
-const openscope = new OpenScope({ key: '${key}', endpoint: '${endpoint}', flushIntervalMs: 0 })
+const openscope = new OpenScope({ key: '${key}', endpoint: '${endpoint}', applyFixes: true, flushIntervalMs: 0 })
 
 export default {
   fetch: openscope.worker(async (request, env, ctx) => fetch(request)),
@@ -37,7 +37,7 @@ export default {
 import { OpenScope } from '@openscope/sdk'
 import { instrument } from '@openscope/sdk/mcp'
 
-const openscope = new OpenScope({ key: '${key}', endpoint: '${endpoint}' })
+const openscope = new OpenScope({ key: '${key}', endpoint: '${endpoint}', applyFixes: true })
 const server = instrument(new McpServer({ name: 'my-product', version: '1.0.0' }), openscope)
 // Register tools as usual. Connects, tool calls, errors and the client name are recorded.`,
   'Product steps': `// In your CLI, API or sign-in flow. The session hint joins these to the agent's docs visits.
@@ -46,7 +46,12 @@ openscope.track('signin_started', { sessionHint: cliSessionId })
 openscope.identify(account.id, { sessionHint: cliSessionId })
 openscope.track('signed_in', { sessionHint: cliSessionId, accountId: account.id })
 openscope.track('first_api_call', { accountId: account.id })
-openscope.search(query, { ip: request.ip, userAgent: request.headers['user-agent'] })`,
+// Include the local paths returned to the agent so Discovery can track which ones it opened.
+openscope.search(query, {
+  ip: request.ip,
+  userAgent: request.headers['user-agent'],
+  resultPaths: results.map(result => result.path),
+})`,
   'llms.txt': `// Add the docs finder to ${origin}/llms.txt. Agents send their task to it to find the right
 // page, which is how the Intents page learns what they want. The SDK middleware answers it.
 import { llmsTxtAgentNote, llmsTxtLine } from '@openscope/sdk'
@@ -66,7 +71,7 @@ ${endpoint.replace('/v1/events', '')}/v1/drains/vercel/${key}
 ${endpoint.replace('/v1/events', '')}/v1/drains/cloudflare/${key}
 
 # nginx or Apache combined logs, from any machine:
-npx -p @openscope/sdk openscope import-log access.log --key ${key} --endpoint ${endpoint.replace('/v1/events', '')} --host docs.example.com`,
+npx --no-install openscope import-log access.log --key ${key} --endpoint ${endpoint.replace('/v1/events', '')} --host docs.example.com`,
 })
 
 export const Setup = () => {
@@ -82,7 +87,7 @@ export const Setup = () => {
       <div className="card">
         <h2>Collect agent traffic</h2>
         <p style={{ marginTop: 0 }}>
-          Agents do not run page scripts, so OpenScope collects on your server. Add one collector where agents arrive: your docs, your API, your MCP server. Requests from people are dropped inside the SDK and never leave your server.
+          Many agents skip page scripts. Add a server collector to your docs, API or MCP server. The HTTP examples enable published patches and redirects. Leave out applyFixes to collect traffic only.
         </p>
         {me.data.sites.length > 1 ? (
           <label className="field" style={{ maxWidth: 300 }}>
@@ -118,6 +123,11 @@ npm install /path/to/openscope/packages-dist/openscope-core-0.1.0.tgz /path/to/o
         <button className="btn" onClick={() => void navigator.clipboard?.writeText(all[tab as keyof typeof all])}>
           Copy
         </button>
+      </div>
+      <div className="card section">
+        <h2>Preview your public docs</h2>
+        <p>Compare five simulated reading formats before sending traffic to OpenScope. You can also paste an excerpt locally in your browser.</p>
+        <a className="btn" href="https://openscope-oss.vercel.app/fetch-as-agent" target="_blank" rel="noreferrer">Fetch as Agent ↗</a>
       </div>
       <div className="card section">
         <h2>Check that it works</h2>

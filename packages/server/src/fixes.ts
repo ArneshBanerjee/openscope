@@ -1,11 +1,12 @@
-import { randomUUID } from 'node:crypto'
-import { groupIntents, rankFixes, type FixCandidate, type Session } from '@openscope/core'
+import { createHash, randomUUID } from 'node:crypto'
+import { groupIntents, rankFixes, reachedSteps, redactText, type FixCandidate, type Session } from '@openscope/core'
 import type { Hono } from 'hono'
+import { currencyOf, type Window } from './analysis.ts'
 import type { AppContext } from './app.ts'
 import { findDocsFile, openPullRequest, type GitHubConfig } from './github.ts'
 import { chatFor, defaultProvider, LlmError, providerStatus, type ProviderStatus } from './llm.ts'
-import { runAgent, runnerAgents } from './runner.ts'
-import type { FixRecord, RunRecord, Store, WorkspaceSettings } from './store.ts'
+import { runAgent, runnerAgents, testTargets } from './runner.ts'
+import type { Experiment, FixRecord, RunRecord, Store, WorkspaceSettings } from './store.ts'
 import { sessionSummary } from './views.ts'
 
 const DAY = 86_400_000
@@ -14,6 +15,7 @@ export type FixDeps = {
   /** Injected in tests. */
   readonly fetcher?: typeof fetch
   readonly env?: NodeJS.ProcessEnv
+  readonly run?: typeof runAgent
 }
 
 const github = (s: WorkspaceSettings): GitHubConfig | undefined =>
@@ -92,21 +94,67 @@ ${evidence.join('\n')}
 ${source ? `Current source of ${source.path}:\n<file>\n${source.content}\n</file>` : `There is no source file. Write a short new markdown page or snippet that fixes the problem, and name a sensible path for it.`}`
 }
 
+const revisionOf = (record: FixRecord | undefined, fix: FixCandidate) =>
+  createHash('sha256').update(JSON.stringify(record?.draft ?? fix.proposal.patch ?? null)).digest('hex')
+
+const experimentSummaries = (runs: RunRecord[]) => {
+  const groups = new Map<string, RunRecord[]>()
+  for (const run of runs) {
+    // Older runs did not record the deployment. Never compare unrelated trials as a matched pair.
+    const id = run.experiment?.id ?? run.id
+    const group = groups.get(id) ?? []
+    group.push(run)
+    groups.set(id, group)
+  }
+  return [...groups].map(([id, batch]) => {
+    const first = batch[0]!
+    const side = (phase: RunRecord['phase']) => {
+      const all = batch.filter((r) => r.phase === phase)
+      const scores = (source: RunRecord['measuredBy']) => {
+        const done = all.filter((r) => r.status === 'done' && r.measuredBy === source)
+        const passed = done.filter((r) => r.converted).length
+        return { total: done.length, passed, rate: done.length ? passed / done.length : null }
+      }
+      return {
+        total: all.length,
+        pending: all.filter((r) => r.status === 'queued' || r.status === 'running').length,
+        failed: all.filter((r) => r.status === 'failed').length,
+        collector: scores('collector'),
+        reported: scores('self-report'),
+        unknown: scores(undefined),
+      }
+    }
+    const before = side('before')
+    const after = side('after')
+    const pending = before.pending + after.pending
+    const difference = (a: number | null, b: number | null) => pending || a === null || b === null ? null : b - a
+    return {
+      id, fixKey: first.fixKey, agent: first.agent, task: first.task, createdAt: first.createdAt, ...first.experiment,
+      before, after, pending,
+      lift: difference(before.collector.rate, after.collector.rate),
+      reportedLift: difference(before.reported.rate, after.reported.rate),
+    }
+  })
+}
+
 export const registerFixes = (app: Hono, ctx: AppContext, deps: FixDeps = {}) => {
   let draftQueue: Promise<void> = Promise.resolve()
+  let testQueue: Promise<void> = Promise.resolve()
+  const publishing = new Set<string>()
   const { store, analyzer } = ctx
   const env = deps.env ?? process.env
 
   /** Candidates for a window, with what the store knows about each. */
-  const candidates = (workspaceId: string, days: number) => {
-    const to = ctx.now()
+  const candidates = (workspaceId: string, range: number | Window) => {
+    const now = ctx.now()
+    const window = typeof range === 'number' ? { from: now - range * DAY, to: now } : range
     const settings = store.settings(workspaceId)
-    const a = analyzer.analyze(workspaceId, { from: to - days * DAY, to })
-    const fixes = rankFixes(a.sessions, { windowMs: days * DAY, knownPaths: a.knownPaths, conversionStep: settings.conversionStep })
+    const a = analyzer.analyze(workspaceId, window)
+    const fixes = rankFixes(a.sessions, { windowMs: window.to - window.from, knownPaths: a.knownPaths, conversionStep: settings.conversionStep })
     return { a, fixes, settings }
   }
 
-  const findFix = (workspaceId: string, key: string, days: number) => {
+  const findFix = (workspaceId: string, key: string, days: number | Window) => {
     // A shipped fix stops appearing in recent sessions, which is the point. Look further back.
     for (const d of [days, 90, 365]) {
       const c = candidates(workspaceId, d)
@@ -123,8 +171,7 @@ export const registerFixes = (app: Hono, ctx: AppContext, deps: FixDeps = {}) =>
 
   app.get('/api/fixes', (c) => {
     const workspaceId = ctx.workspaceOf(c)
-    const days = Math.max(1, Number(c.req.query('days') ?? 30) || 30)
-    const { fixes, settings } = candidates(workspaceId, days)
+    const { fixes, settings, a } = candidates(workspaceId, ctx.windowOf(c))
     prepare(workspaceId, fixes.slice(0, 3).map((f) => f.key))
     const records = new Map(store.fixes(workspaceId).map((r) => [r.key, r]))
     // Published and dismissed fixes stay listed even after their blocker is gone from the window.
@@ -134,31 +181,36 @@ export const registerFixes = (app: Hono, ctx: AppContext, deps: FixDeps = {}) =>
       const old = findFix(workspaceId, r.key, 365)?.fix
       if (old) listed.push({ ...old, record: r })
     }
-    return c.json({ fixes: listed, funnelSteps: settings.funnel.map((s) => ({ id: s.id, label: s.label })), currency: settings.currency })
+    return c.json({ fixes: listed, funnelSteps: settings.funnel.map((s) => ({ id: s.id, label: s.label })), currency: currencyOf(settings.currency, a.sessions) })
   })
 
   app.get('/api/fixes/:key', (c) => {
     const workspaceId = ctx.workspaceOf(c)
     const key = c.req.param('key')
-    const days = Math.max(1, Number(c.req.query('days') ?? 30) || 30)
-    const found = findFix(workspaceId, key, days)
+    const found = findFix(workspaceId, key, ctx.windowOf(c))
     if (!found) return c.json({ error: 'No sessions show this problem.' }, 404)
     prepare(workspaceId, [key])
     const record = store.fix(workspaceId, key)
     const runs = store.runs(workspaceId, key)
-    const summary = (phase: 'before' | 'after') => {
-      const done = runs.filter((r) => r.phase === phase && r.status === 'done')
-      return { runs: done.length, converted: done.filter((r) => r.converted).length }
-    }
+    const experiment = experimentSummaries([...runs].reverse())[0]
+    const summary = (phase: 'before' | 'after') => ({
+      runs: experiment?.[phase].collector.total ?? 0,
+      converted: experiment?.[phase].collector.passed ?? 0,
+    })
     const t = ctx.now()
     const ids = new Set(found.fix.sessionIds)
     return c.json({
       ...found.fix,
       record,
+      revision: revisionOf(record, found.fix),
+      targets: testTargets(found.settings.runner),
+      suggestion: found.a.sessions.find((s) => ids.has(s.id) && s.intent)?.intent ?? `Get past this problem: ${found.fix.title}.`,
+      goal: found.settings.funnel.find((s) => s.id === (found.fix.beforeStep ?? found.settings.conversionStep))?.label ?? found.settings.conversionStep,
       runs,
+      experiment,
       runSummary: { before: summary('before'), after: summary('after') },
-      impact: record?.publishedAt ? impact(store, ctx, workspaceId, key, record.publishedAt) : undefined,
-      sessions: found.a.sessions.filter((s) => ids.has(s.id)).slice(0, 20).map((s) => sessionSummary(s, t)),
+      impact: record?.publishedAt && record.status === 'published' ? impact(store, ctx, workspaceId, key, record.publishedAt) : undefined,
+      sessions: found.a.sessions.filter((s) => ids.has(s.id)).slice(0, 20).map((s) => sessionSummary(s, t, found.settings.funnel)),
     })
   })
 
@@ -167,6 +219,7 @@ export const registerFixes = (app: Hono, ctx: AppContext, deps: FixDeps = {}) =>
     const key = c.req.param('key')
     const { status } = (await c.req.json()) as { status?: FixRecord['status'] }
     if (status !== 'open' && status !== 'dismissed') return c.json({ error: 'status must be open or dismissed' }, 400)
+    if (publishing.has(JSON.stringify([workspaceId, key]))) return c.json({ error: 'Publication in progress.' }, 409)
     const record = store.fix(workspaceId, key) ?? blank(workspaceId, key, ctx.now())
     record.status = status
     record.updatedAt = ctx.now()
@@ -174,17 +227,17 @@ export const registerFixes = (app: Hono, ctx: AppContext, deps: FixDeps = {}) =>
     return c.json(record)
   })
 
-  /** Where the product lives, for reading a page's current text and for test runs. */
+  /** Read the original version when preparing a draft. Test runs never use the site fallback. */
   const siteBase = (workspaceId: string, settings: WorkspaceSettings) => {
     const site = store.sites(workspaceId)[0]
-    return settings.runner.targetUrl ?? (site && site.host !== 'localhost' ? `https://${site.host}` : undefined)
+    return settings.runner.baselineUrl || (site && site.host !== 'localhost' ? `https://${site.host}` : undefined)
   }
 
   /** The page as it is now, as markdown, from the product's own site, for the diff. */
   const currentPage = async (base: string, path: string) => {
     for (const url of [`${base.replace(/\/$/, '')}${path}.md`, `${base.replace(/\/$/, '')}${path}`]) {
       try {
-        const res = await (deps.fetcher ?? fetch)(url, { headers: { accept: 'text/markdown, text/plain;q=0.9', 'user-agent': 'openscope-fixes' }, signal: AbortSignal.timeout(5000) })
+        const res = await (deps.fetcher ?? fetch)(url, { headers: { accept: 'text/markdown, text/plain;q=0.9', 'user-agent': 'openscope-fixes', 'x-openscope-internal': '1' }, signal: AbortSignal.timeout(5000) })
         if (res.ok && /markdown|text\/plain/i.test(res.headers.get('content-type') ?? '')) return { path: path.replace(/^\//, ''), content: await res.text() }
       } catch {
         // The next form, then no "before".
@@ -209,6 +262,9 @@ export const registerFixes = (app: Hono, ctx: AppContext, deps: FixDeps = {}) =>
       return { ok: false, status: 400, error: (error as Error).message }
     }
     const record = store.fix(workspaceId, key) ?? blank(workspaceId, key, ctx.now())
+    if (publishing.has(JSON.stringify([workspaceId, key]))) return { ok: false, status: 400, error: 'Publication in progress.' }
+    if (record.status === 'published') return { ok: false, status: 400, error: 'Withdraw the published fix before drafting a replacement.' }
+    if (record.drafting) return { ok: false, status: 400, error: 'A draft is already in progress.' }
     record.drafting = true
     delete record.draftError
     record.updatedAt = ctx.now()
@@ -241,7 +297,7 @@ export const registerFixes = (app: Hono, ctx: AppContext, deps: FixDeps = {}) =>
           summary: parsed.summary ?? found.fix.proposal.summary,
           provider,
         }
-        next.status = next.status === 'published' ? 'published' : 'drafted'
+        if (next.status !== 'dismissed') next.status = 'drafted'
         next.drafting = false
         next.updatedAt = ctx.now()
         store.saveFix(next)
@@ -266,7 +322,7 @@ export const registerFixes = (app: Hono, ctx: AppContext, deps: FixDeps = {}) =>
     if (settings.autoDraft === false || !defaultProvider(settings.llm, env)) return
     for (const key of keys) {
       const record = store.fix(workspaceId, key)
-      if (record?.draft || record?.drafting || record?.status === 'dismissed') continue
+      if (record?.draft || record?.drafting || record?.status === 'dismissed' || record?.status === 'published') continue
       if (record?.draftError && ctx.now() - record.updatedAt < 3_600_000) continue
       if (!findFix(workspaceId, key, 30)?.fix.proposal.needsDraft) continue
       startDraft(workspaceId, key)
@@ -283,13 +339,19 @@ export const registerFixes = (app: Hono, ctx: AppContext, deps: FixDeps = {}) =>
   app.post('/api/fixes/:key/publish', async (c) => {
     const workspaceId = ctx.workspaceOf(c)
     const key = c.req.param('key')
-    const found = findFix(workspaceId, key, 30)
+    const body = (await c.req.json().catch(() => ({}))) as { revision?: string }
+    const found = findFix(workspaceId, key, ctx.windowOf(c))
     if (!found) return c.json({ error: 'No sessions show this problem.' }, 404)
     const record = store.fix(workspaceId, key) ?? blank(workspaceId, key, ctx.now())
+    const lock = JSON.stringify([workspaceId, key])
+    if (publishing.has(lock) || record.drafting || record.status === 'published' || (body.revision && revisionOf(record, found.fix) !== body.revision)) {
+      return c.json({ error: 'The fix changed. Reload and review it before confirming.' }, 409)
+    }
     const rulePatch = found.fix.proposal.patch
     const gh = github(found.settings)
     let message: string
     if (record.draft && gh) {
+      publishing.add(lock)
       try {
         record.prUrl = await openPullRequest(
           gh,
@@ -304,13 +366,16 @@ export const registerFixes = (app: Hono, ctx: AppContext, deps: FixDeps = {}) =>
         )
       } catch (error) {
         return c.json({ error: `Could not open the pull request: ${(error as Error).message}` }, 502)
+      } finally {
+        publishing.delete(lock)
       }
-      message = record.draft.servePath ? 'Live for agents now, and a pull request is open for your docs.' : 'Pull request opened. The before and after comparison starts now.'
+      message = record.draft.servePath ? 'Pull request opened. Collectors with applyFixes enabled will serve this page.' : 'Pull request opened. The before and after comparison starts now.'
     } else if (rulePatch && found.fix.kind === 'not_found') {
+      record.publishedRedirect = rulePatch.content
       message = 'Published. Collectors with applyFixes on now serve this redirect.'
     } else if (record.draft) {
       message = record.draft.servePath
-        ? 'Live for agents now: collectors with applyFixes serve the corrected page. Connect GitHub to also open a pull request.'
+        ? 'Published. Collectors with applyFixes enabled will serve the corrected page. Connect GitHub to also open a pull request.'
         : 'Marked as published. Connect GitHub in Settings to open pull requests.'
     } else {
       return c.json({ error: 'Draft the change first.' }, 400)
@@ -322,36 +387,60 @@ export const registerFixes = (app: Hono, ctx: AppContext, deps: FixDeps = {}) =>
     return c.json({ ...record, message })
   })
 
+  app.get('/api/experiments', (c) => {
+    const workspaceId = ctx.workspaceOf(c)
+    const window = ctx.windowOf(c)
+    const settings = store.settings(workspaceId)
+    const records = new Map(store.fixes(workspaceId).map((r) => [r.key, r]))
+    const experiments = experimentSummaries(store.runsBetween(workspaceId, window.from, window.to))
+      .map((e) => {
+        const record = records.get(e.fixKey)
+        return { ...e, publishedAt: record?.status === 'published' ? record.publishedAt : undefined }
+      })
+    return c.json({ experiments, targets: testTargets(settings.runner), window })
+  })
+
   app.post('/api/fixes/:key/test', async (c) => {
     const workspaceId = ctx.workspaceOf(c)
     const key = c.req.param('key')
-    const body = (await c.req.json().catch(() => ({}))) as { agent?: string; runs?: number; phase?: 'before' | 'after' }
-    const found = findFix(workspaceId, key, 30)
+    const body = await c.req.json().catch(() => undefined) as { agent?: string; runs?: number; task?: string; phase?: 'before' | 'after' | 'both' } | undefined
+    const n = body?.runs ?? 5
+    const phase = body?.phase ?? 'before'
+    if (!body || !Number.isInteger(n) || n < 1 || n > 50 || !['before', 'after', 'both'].includes(phase)) {
+      return c.json({ error: 'Choose 1–50 runs per variant and a valid phase.' }, 400)
+    }
+    const found = findFix(workspaceId, key, ctx.windowOf(c))
     if (!found) return c.json({ error: 'No sessions show this problem.' }, 404)
-    const agents = runnerAgents(found.settings.llm, env)
-    const agent = agents.find((a) => a.id === body.agent && a.ready) ?? agents.find((a) => a.ready)
-    if (!agent) return c.json({ error: 'No agent is available. Sign in to Claude Code on the server, or add an API key in Settings.' }, 400)
-    const targetUrl = siteBase(workspaceId, found.settings)
-    if (!targetUrl) return c.json({ error: 'Set the preview URL for test runs in Settings.' }, 400)
-    // The task agents had when they hit this. Lost sessions first, else any that hit it and got past.
-    const ids = new Set(found.fix.sessionIds.length > 0 ? found.fix.sessionIds : found.fix.affectedSessionIds)
+    const { settings, fix } = found
+    const targets = testTargets(settings.runner)
+    const timeout = settings.runner.timeoutSec ?? 300
+    if (!Number.isInteger(timeout) || timeout < 1 || timeout > 3600) return c.json({ error: 'Set a timeout of 1–3,600 seconds.' }, 400)
+    if (!targets) return c.json({ error: 'Set distinct baseline and preview HTTP(S) URLs in Settings without credentials, queries or fragments.' }, 400)
+    const agent = runnerAgents(settings.llm, env).find((a) => a.ready && (!body.agent || a.id === body.agent))
+    if (!agent) return c.json({ error: 'This agent is unavailable. Choose a ready model in Settings.' }, 400)
+    const ids = new Set(fix.sessionIds.length > 0 ? fix.sessionIds : fix.affectedSessionIds)
     const intents = groupIntents(found.a.sessions.filter((s) => ids.has(s.id)))
-    const task = intents[0]?.quotes[0] ?? `Get past this problem: ${found.fix.title}.`
-    const n = Math.min(Math.max(Math.round(body.runs ?? 5), 1), 50)
-    const phase = body.phase === 'after' ? 'after' : 'before'
-    const queued: RunRecord[] = Array.from({ length: n }, () => ({
-      id: `run_${randomUUID()}`,
-      workspaceId,
-      fixKey: key,
-      phase,
-      agent: agent.id,
-      task,
-      status: 'queued',
-      createdAt: ctx.now(),
-    }))
+    if (body.task !== undefined && (typeof body.task !== 'string' || !body.task.trim() || body.task.length > 2000)) {
+      return c.json({ error: 'Enter a task of 1–2,000 characters.' }, 400)
+    }
+    const task = redactText(body.task?.trim() ?? intents[0]?.quotes[0] ?? `Get past this problem: ${fix.title}.`).text
+    const goal = fix.beforeStep ?? settings.conversionStep
+    const experiment: Experiment = {
+      id: `experiment_${randomUUID()}`, ...targets, title: fix.title, goal,
+      goalLabel: settings.funnel.find((s) => s.id === goal)?.label ?? goal,
+      agentLabel: agent.label,
+      ...(settings.llm.provider === agent.id.replace(/^api:/, '') && settings.llm.model ? { model: settings.llm.model } : {}),
+    }
+    const createdAt = ctx.now()
+    const phases: RunRecord['phase'][] = phase === 'both' ? ['before', 'after'] : [phase]
+    // Interleave the two deployments so a model change midway through a batch affects both.
+    const queued: RunRecord[] = Array.from({ length: n }, () => phases.map((variant): RunRecord => ({
+      id: `run_${randomUUID()}`, workspaceId, fixKey: key, phase: variant,
+      agent: agent.id, task, experiment, status: 'queued', createdAt,
+    }))).flat()
     for (const r of queued) store.saveRun(r)
-    void runQueue(store, ctx, queued, targetUrl, found.fix.beforeStep, deps)
-    return c.json({ message: `${n} ${phase} runs queued on ${agent.label}.`, runs: queued }, 202)
+    testQueue = testQueue.then(() => runQueue(store, ctx, queued, settings, deps))
+    return c.json({ message: `${queued.length} runs queued on ${agent.label}.`, experiment, runs: queued }, 202)
   })
 
   /**
@@ -366,10 +455,10 @@ export const registerFixes = (app: Hono, ctx: AppContext, deps: FixDeps = {}) =>
     const redirects = published
       .filter((r) => r.key.startsWith('not_found:'))
       .flatMap((r) => {
-        const patch = findFix(site.workspaceId, r.key, 365)?.fix.proposal.patch
-        if (!patch) return []
+        const redirect = r.publishedRedirect ?? findFix(site.workspaceId, r.key, 365)?.fix.proposal.patch?.content
+        if (!redirect) return []
         try {
-          return JSON.parse(patch.content) as { from: string; to: string; status: number }[]
+          return JSON.parse(redirect) as { from: string; to: string; status: number }[]
         } catch {
           return []
         }
@@ -382,13 +471,14 @@ export const registerFixes = (app: Hono, ctx: AppContext, deps: FixDeps = {}) =>
 }
 
 /** Runs one at a time, so a laptop running Claude Code is not asked for ten at once. */
-const runQueue = async (store: Store, ctx: AppContext, runs: RunRecord[], targetUrl: string, step: string | undefined, deps: FixDeps) => {
+const runQueue = async (store: Store, ctx: AppContext, runs: RunRecord[], settings: WorkspaceSettings, deps: FixDeps) => {
   for (const run of runs) {
     run.status = 'running'
     store.saveRun(run)
-    const settings = store.settings(run.workspaceId)
+    const experiment = run.experiment!
+    const targetUrl = run.phase === 'before' ? experiment.baselineUrl : experiment.previewUrl
     try {
-      const outcome = await runAgent({
+      const outcome = await (deps.run ?? runAgent)({
         runId: run.id,
         agent: run.agent,
         task: run.task,
@@ -402,22 +492,24 @@ const runQueue = async (store: Store, ctx: AppContext, runs: RunRecord[], target
       await new Promise((r) => setTimeout(r, deps.fetcher ? 0 : 3000))
       const to = ctx.now()
       const sessions = ctx.analyzer.analyze(run.workspaceId, { from: run.createdAt - 60_000, to }, { runs: true }).sessions.filter((s) => s.runId === run.id)
-      const reached = new Set(sessions.flatMap((s) => Object.keys(s.reached)))
+      // Both variants should be graded against the funnel in effect when this batch started.
+      const reached = new Set(sessions.flatMap((s) => [...reachedSteps(s.events, settings.funnel).keys()]))
       const funnel = settings.funnel.map((f) => f.id)
-      run.output = outcome.transcript.slice(-4000)
+      run.output = redactText(outcome.transcript).text.slice(-4000)
       if (sessions.length > 0) {
         run.measuredBy = 'collector'
         const last = [...funnel].reverse().find((id) => reached.has(id))
         if (last) run.reachedStep = last
-        run.converted = reached.has(step ?? settings.conversionStep)
+        run.converted = reached.has(experiment.goal)
       } else {
+        if (!outcome.selfReport) throw new Error('No collector events or agent result were received.')
         run.measuredBy = 'self-report'
-        run.converted = outcome.selfReport?.success ?? false
+        run.converted = outcome.selfReport.success
       }
       run.status = 'done'
     } catch (error) {
       run.status = 'failed'
-      run.output = (error as Error).message
+      run.output = redactText((error as Error).message).text.slice(0, 1000)
     }
     run.finishedAt = ctx.now()
     store.saveRun(run)
@@ -427,14 +519,14 @@ const runQueue = async (store: Store, ctx: AppContext, runs: RunRecord[], target
 /** Conversion and how often the problem still happens, for equal windows on each side of publishing. */
 const impact = (store: Store, ctx: AppContext, workspaceId: string, key: string, publishedAt: number) => {
   const now = ctx.now()
-  const days = Math.min(14, Math.max(1, Math.floor((now - publishedAt) / DAY)))
-  const span = days * DAY
+  const span = Math.min(14 * DAY, Math.max(0, now - publishedAt))
+  const days = span / DAY
   const step = store.settings(workspaceId).conversionStep
   const side = (from: number, to: number) => {
-    const sessions = ctx.analyzer.analyze(workspaceId, { from, to }).sessions
+    const sessions = to < from ? [] : ctx.analyzer.analyze(workspaceId, { from, to }).sessions
     const converted = sessions.filter((s) => step in s.reached).length
     const hit = sessions.filter((s) => s.blockers.some((b) => b.key === key)).length
     return { sessions: sessions.length, converted, conversion: sessions.length ? converted / sessions.length : 0, hitRate: sessions.length ? hit / sessions.length : 0 }
   }
-  return { days, before: side(publishedAt - span, publishedAt), after: side(publishedAt, Math.min(now, publishedAt + span)) }
+  return { days, before: side(publishedAt - span, publishedAt - 1), after: side(publishedAt, publishedAt + span - 1) }
 }

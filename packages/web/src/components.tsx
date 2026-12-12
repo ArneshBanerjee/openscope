@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { AGENT_COLORS, fmt, navigate } from './lib.ts'
-import type { Attribution, Blocker, FunnelRow } from './types.ts'
+import type { Attribution, Blocker, BreakdownRow, FunnelRow } from './types.ts'
 
 export const Link = ({ to, children, className }: { to: string; children: ReactNode; className?: string }) => (
   <a
@@ -30,6 +30,11 @@ export const AgentName = ({ name, surface }: { name: string; surface?: string })
     </span>
   </span>
 )
+
+export const evidenceLabels = (row: BreakdownRow) => {
+  const labels = Object.entries(row.labels ?? {})
+  return labels.map(([label, n]) => labels.length === 1 ? label : `${n} ${label}`).join(' · ')
+}
 
 export const LabelChip = ({ label }: { label: Attribution['label'] | string }) => <span className={`chip ${label}`}>{label}</span>
 
@@ -178,7 +183,7 @@ export const Clock = ({ ms, live }: { ms: number; live: boolean }) => {
 }
 
 /** The funnel as stacked columns, one colour per agent, with the share lost above each column. */
-export const ColumnFunnel = ({ rows, agents }: { rows: FunnelRow[]; agents: { label: string; sessions: number }[] }) => {
+export const ColumnFunnel = ({ rows, agents }: { rows: FunnelRow[]; agents: BreakdownRow[] }) => {
   const top = rows[0]?.sessions ?? 0
   if (top === 0) return <Empty title="No agent sessions in this window" />
   const colour = (a: string) => (a === 'Unnamed' ? 'var(--faint)' : colorOf(a))
@@ -190,7 +195,7 @@ export const ColumnFunnel = ({ rows, agents }: { rows: FunnelRow[]; agents: { la
             <i style={{ width: 10, height: 10, borderRadius: 3, background: colour(a.label), display: 'inline-block' }} />
             <span>
               {a.label}
-              <small>{fmt.n(a.sessions)}</small>
+              <small>{fmt.n(a.sessions)} · {evidenceLabels(a)}</small>
             </span>
           </div>
         ))}
@@ -199,7 +204,7 @@ export const ColumnFunnel = ({ rows, agents }: { rows: FunnelRow[]; agents: { la
         {rows.map((r, i) => {
           const lostShare = i === 0 ? 0 : (rows[i - 1]!.sessions - r.sessions) / top
           return (
-            <div key={r.stepId} className="col">
+            <Link key={r.stepId} to={`/sessions?reached=${encodeURIComponent(r.stepId)}`} className="col">
               <div className="stack" title={agents.map((a) => `${a.label}: ${r.byAgent[a.label] ?? 0}`).join('\n')}>
                 {lostShare > 0 ? (
                   <div className="lost" style={{ height: `${Math.max(lostShare * 100, 9)}%` }}>
@@ -207,7 +212,7 @@ export const ColumnFunnel = ({ rows, agents }: { rows: FunnelRow[]; agents: { la
                   </div>
                 ) : null}
                 {[...agents].reverse().map((a) => (
-                  <div key={a.label} className="part" style={{ height: `${((r.byAgent[a.label] ?? 0) / top) * 100}%`, background: colour(a.label), opacity: 0.75 }} />
+                  <div key={a.label} className="part" style={{ flexBasis: `${((r.byAgent[a.label] ?? 0) / top) * 100}%`, background: colour(a.label), opacity: 0.75 }} />
                 ))}
               </div>
               <div className="num">
@@ -215,7 +220,7 @@ export const ColumnFunnel = ({ rows, agents }: { rows: FunnelRow[]; agents: { la
                 <small>{i === 0 ? '' : fmt.pct(r.ofTotal, 0)}</small>
               </div>
               <div className="lbl">{r.label}</div>
-            </div>
+            </Link>
           )
         })}
       </div>

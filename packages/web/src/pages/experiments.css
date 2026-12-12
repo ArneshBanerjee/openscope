@@ -1,0 +1,38 @@
+.trials { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.trials .tabs { margin: 0; }
+.trial-intro { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; }
+.trial-intro h2 { margin-bottom: 6px; }
+.trial-intro p { margin: 0; max-width: 66ch; }
+.trial-setup ol { padding-left: 20px; margin: 0 0 16px; }
+.trial-setup li + li { margin-top: 8px; }
+.trial-setup a, .trials .empty a, .trial-impact { color: var(--accent); font-weight: 550; }
+.trial-impact { margin-top: 12px; display: block; }
+.trial { display: grid; grid-template-columns: minmax(0, 1fr) minmax(400px, 1.15fr); gap: 24px; align-items: center; overflow-wrap: anywhere; }
+.trial h3 { font-size: 16px; margin: 8px 0 6px; line-height: 1.35; }
+.trial h3 a:hover { color: var(--accent); }
+.trial summary { cursor: pointer; color: var(--muted); }
+.trial dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; font-size: 12px; }
+.trial dd { margin: 0; font-family: var(--mono); }
+.trial-results { display: grid; gap: 12px; min-width: 0; }
+.trial-grid { display: grid; grid-template-columns: 1fr 1.2fr 1.2fr 0.95fr; gap: 8px 14px; align-items: center; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.trial-grid > span { color: var(--muted); font-size: 12px; }
+.trial-grid > span:nth-child(4), .trial-line > b { text-align: right; }
+.trial-line { display: contents; }
+.trial-rate > div:first-child { display: flex; justify-content: space-between; gap: 4px; align-items: baseline; flex-wrap: wrap; margin-bottom: 4px; }
+.trial-rate b { font-size: 15px; }
+.trial-rate .small { font-size: 11px; }
+.trial-form { display: grid; gap: 12px; margin-bottom: 16px; overflow-wrap: anywhere; }
+.trial-form a { color: var(--accent); }
+.trial-form p { margin: 0; }
+.trial-form textarea { font-family: var(--sans); font-size: 14px; color: var(--text); resize: vertical; }
+.trial-form .field input[type=number] { width: 86px; }
+.trial-form .row-flex { align-items: end; }
+.trial-form select { max-width: 100%; }
+@media (max-width: 1000px) {
+  .trial { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+}
+@media (max-width: 540px) {
+  .trial-grid { gap: 8px; font-size: 12px; }
+  .trial-rate > div:first-child { display: grid; gap: 0; }
+  .trial-rate b { font-size: 13px; }
+}

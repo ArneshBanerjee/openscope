@@ -1,3 +1,4 @@
+import { currencyOf, revenueIn } from './revenue.ts'
 import type { Blocker, BlockerKind, Session } from './journey.ts'
 
 /**
@@ -85,8 +86,9 @@ export type RankOptions = {
 
 export const rankFixes = (sessions: readonly Session[], options: RankOptions): FixCandidate[] => {
   const conversionStep = options.conversionStep ?? 'first_payment'
+  const currency = currencyOf('', sessions)
   const converted = sessions.filter((s) => conversionStep in s.reached)
-  const revenuePerConversion = converted.length === 0 ? 0 : converted.reduce((sum, s) => sum + s.revenue, 0) / converted.length
+  const revenuePerConversion = converted.length === 0 ? 0 : converted.reduce((sum, s) => sum + revenueIn(s, currency), 0) / converted.length
   const months = Math.max(options.windowMs, DAY) / (30 * DAY)
 
   const groups = new Map<string, { blocker: Blocker; lost: Session[]; affected: Set<string>; after: Map<string, number>; paths: Set<string> }>()
